@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 export default function VisualizzaMano(mano, nascondiPrimaCarta) {
     return mano.map((carta, index) => {
         if (nascondiPrimaCarta === true && index === 0) {
