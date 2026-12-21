@@ -1,5 +1,11 @@
-import { useState } from "react";
-
+/**
+ * Renderizza graficamente le carte di una mano sul tavolo da gioco.
+ * Se `nascondiPrimaCarta` è attivo, la prima carta viene mostrata coperta.
+ *
+ * @param {Array<{card: string, value: number}>} mano - Elenco delle carte da visualizzare.
+ * @param {boolean} nascondiPrimaCarta - Indica se coprire la prima carta (carta segreta del banco).
+ * @returns {JSX.Element[]} Elementi JSX corrispondenti alle carte della mano.
+ */
 export default function VisualizzaMano(mano, nascondiPrimaCarta) {
     return mano.map((carta, index) => {
         if (nascondiPrimaCarta === true && index === 0) {

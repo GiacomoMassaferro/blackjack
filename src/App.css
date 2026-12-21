@@ -30,6 +30,14 @@
   text-shadow: 0 2px 10px rgba(255, 215, 0, 0.3);
 }
 
+/* Badge Informazioni Stanza, Sabot e Connessione */
+.header-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
 .deck-counter {
   font-size: 0.95rem;
   color: #b0bec5;
@@ -45,10 +53,30 @@
   font-weight: bold;
 }
 
+.connection-badge {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+}
+
+.connection-badge.online {
+  background: rgba(46, 125, 50, 0.35);
+  border-color: #4caf50;
+  color: #a5d6a7;
+}
+
+.connection-badge.offline {
+  background: rgba(198, 40, 40, 0.35);
+  border-color: #ef5350;
+  color: #ffcdd2;
+}
+
 /* Tavolo Verde da Gioco (Feltro da Casinò) */
 .blackjack-table {
   width: 100%;
-  max-width: 850px;
+  max-width: 980px;
   min-height: 620px;
   background: radial-gradient(circle at center, #1e5a2b 0%, #0d3816 70%, #06200c 100%);
   border: 12px solid #3e2723; /* Bordo in legno massiccio */
@@ -59,7 +87,8 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 40px 30px 30px;
+  gap: 18px;
+  padding: 36px 26px 28px;
   box-sizing: border-box;
   position: relative;
 }
@@ -170,7 +199,7 @@
   font-size: 2.2rem;
 }
 
-/* Banner Notifica Esito Partita */
+/* Banner Notifica Esito Partita / Sistema / Turno */
 .outcome-banner {
   background: rgba(13, 19, 14, 0.92);
   border: 2px solid #ffd700;
@@ -179,15 +208,159 @@
   text-align: center;
   box-shadow: 0 8px 25px rgba(0, 0, 0, 0.7);
   animation: popIn 0.3s ease-out;
-  margin: 10px auto;
-  max-width: 90%;
+  margin: 4px auto;
+  max-width: 92%;
 }
 
 .outcome-banner h2 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.15rem;
   color: #ffd700;
   text-shadow: 0 0 10px rgba(255, 215, 0, 0.4);
+}
+
+.outcome-banner.system-notice p {
+  margin: 0;
+  color: #ffe082;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.turn-banner {
+  align-self: center;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 215, 0, 0.55);
+  border-radius: 999px;
+  padding: 6px 20px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: #fff59d;
+}
+
+.table-hint,
+.seat-empty-cards {
+  color: rgba(236, 239, 241, 0.65);
+  font-size: 0.9rem;
+  font-style: italic;
+  align-self: center;
+}
+
+/* Griglia Multi-Postazione Giocatori (fino a 4 sedie per stanza) */
+.players-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.player-seat {
+  background: rgba(0, 0, 0, 0.28);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+}
+
+.player-seat.mio-posto {
+  background: rgba(255, 215, 0, 0.08);
+  border-color: rgba(255, 215, 0, 0.65);
+}
+
+.player-seat.postazione-attiva {
+  border-color: #ffd700;
+  box-shadow: 0 0 20px rgba(255, 215, 0, 0.55);
+  animation: pulseTurn 1.6s ease-in-out infinite;
+}
+
+@keyframes pulseTurn {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(255, 215, 0, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(255, 215, 0, 0.8);
+  }
+}
+
+.seat-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.seat-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: 0.8px;
+  color: #eceff1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.you-badge {
+  background: #ffd700;
+  color: #1a1a1a;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 10px;
+  letter-spacing: 0.5px;
+}
+
+.players-grid .cards-row {
+  min-height: 98px;
+  gap: 8px;
+}
+
+.players-grid .playing-card {
+  width: 64px;
+  height: 94px;
+  font-size: 1.25rem;
+}
+
+.seat-status {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.45);
+  color: #eceff1;
+}
+
+.seat-status.status-vittoria,
+.seat-status.status-dealer_sballato,
+.seat-status.status-blackjack {
+  background: rgba(46, 125, 50, 0.55);
+  border: 1px solid #81c784;
+  color: #e8f5e9;
+}
+
+.seat-status.status-sconfitta,
+.seat-status.status-player_sballato {
+  background: rgba(198, 40, 40, 0.55);
+  border: 1px solid #e57373;
+  color: #ffebee;
+}
+
+.seat-status.status-pareggio {
+  background: rgba(251, 192, 45, 0.35);
+  border: 1px solid #ffd54f;
+  color: #fff8e1;
+}
+
+.seat-status.status-stai,
+.seat-status.status-attesa_prossima_mano {
+  background: rgba(255, 255, 255, 0.12);
+  color: #cfd8dc;
 }
 
 @keyframes popIn {

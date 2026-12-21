@@ -1,4 +1,10 @@
-
+/**
+ * Calcola il punteggio totale di una mano di Blackjack.
+ * Gestisce dinamicamente gli assi facendoli valere 11 oppure 1 per evitare di sballare quando possibile.
+ *
+ * @param {Array<{card: string, value: number}>} mano - Elenco delle carte presenti nella mano.
+ * @returns {number} Punteggio numerico ottimale della mano.
+ */
 export default function calcolaPunteggio(mano) {
     let assi = 0;
     let valoreMano = 0;
@@ -7,7 +13,7 @@ export default function calcolaPunteggio(mano) {
 
             if (mano[i].value === 11) {
                 assi++;
-            };
+            }
             valoreMano = valoreMano + Number(mano[i].value);
         }
     }
