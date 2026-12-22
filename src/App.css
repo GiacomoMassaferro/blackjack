@@ -30,6 +30,32 @@
   text-shadow: 0 2px 10px rgba(255, 215, 0, 0.3);
 }
 
+/* Campo Nickname personalizzato nell'header */
+.nickname-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 0.95rem;
+  color: #b0bec5;
+}
+
+.nickname-field input {
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 215, 0, 0.35);
+  border-radius: 8px;
+  color: #ffd700;
+  font-size: 0.95rem;
+  padding: 6px 12px;
+  width: 180px;
+  outline: none;
+}
+
+.nickname-field input:focus {
+  border-color: #ffd700;
+  box-shadow: 0 0 6px rgba(255, 215, 0, 0.3);
+}
+
 /* Badge Informazioni Stanza, Sabot e Connessione */
 .header-badges {
   display: flex;
@@ -314,6 +340,78 @@
   letter-spacing: 0.5px;
 }
 
+.seat-hands {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.seat-hands.multiple-hands {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.player-hand-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 160px;
+  min-width: 150px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+}
+
+.player-hand-box.mano-attiva {
+  border-color: #ffd700;
+  background: rgba(255, 215, 0, 0.1);
+  box-shadow: 0 0 12px rgba(255, 215, 0, 0.35);
+}
+
+.hand-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.hand-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #ffe082;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.hand-flag {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 8px;
+  letter-spacing: 0.5px;
+}
+
+.split-flag {
+  background: rgba(123, 31, 162, 0.75);
+  border: 1px solid #ce93d8;
+  color: #f3e5f5;
+}
+
+.double-flag {
+  background: rgba(230, 81, 0, 0.85);
+  border: 1px solid #ffb74d;
+  color: #fff3e0;
+}
+
+.player-seat.postazione-split {
+  grid-column: span 2;
+}
+
 .players-grid .cards-row {
   min-height: 98px;
   gap: 8px;
@@ -422,6 +520,41 @@
   border: 1px solid #ef5350;
 }
 
+/* Bottone Double (Raddoppio) */
+.double-btn {
+  background: linear-gradient(135deg, #ef6c00 0%, #bf360c 100%);
+  color: #ffffff;
+  border: 1px solid #ffb74d;
+}
+
+/* Bottone Split (Dividi) */
+.split-btn {
+  background: linear-gradient(135deg, #7b1fa2 0%, #4a148c 100%);
+  color: #ffffff;
+  border: 1px solid #ce93d8;
+}
+
+/* Bottone Assicurazione */
+.insurance-btn {
+  background: linear-gradient(135deg, #f9a825 0%, #f57f17 100%);
+  color: #1a1a1a;
+  border: 1px solid #fff176;
+}
+
+/* Bottone Test Doppia (Debug / Split incatenati) */
+.test-btn {
+  background: linear-gradient(135deg, #00838f 0%, #004d40 100%);
+  color: #e0f7fa;
+  border: 2px dashed #4dd0e1;
+}
+
+/* Bottone Test Assicurazione (Debug: upcard banco = Asso) */
+.test-insurance-btn {
+  background: linear-gradient(135deg, #ff8f00 0%, #e65100 100%);
+  color: #fff8e1;
+  border: 2px dashed #ffd54f;
+}
+
 /* Bottone Nuova Partita */
 .replay-btn {
   background: linear-gradient(135deg, #fbc02d 0%, #f57f17 100%);
@@ -440,6 +573,10 @@
 
 /* Adattamento Responsive per Schermi Piccoli (Mobile) */
 @media (max-width: 768px) {
+  .player-seat.postazione-split {
+    grid-column: span 1;
+  }
+
   .casino-header h1 {
     font-size: 1.6rem;
   }
