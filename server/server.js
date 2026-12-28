@@ -5,7 +5,7 @@ import cors from "cors";                // Permette a domini/porte diverse di co
 import { createServer } from "http";    // Server HTTP nativo di Node (necessario a Socket.io)
 import calcolaPunteggio from "../src/utility/calcolaPunteggio.js";
 import nuovoMazzo from "../src/utility/nuovoMazzo.js";
-import { creaManoVuota, puoFareSplit, puoFareDouble, puoFareStai } from "../src/utility/regoleMano.js";
+import { creaManoVuota, puoFareSplit, puoFareDouble, puoFareStai, puoFareChiama } from "../src/utility/regoleMano.js";
 import { STATO_GIOCO, FASE_TAVOLO } from "../src/utility/statiGioco.js";
 
 // 2. CONFIGURAZIONE DELL'APPLICAZIONE E COSTANTI DI GIOCO
@@ -14,6 +14,8 @@ const port = 3001;
 const MAX_GIOCATORI = 4;                         // Ogni 4 giocatori viene creata automaticamente una nuova stanza
 const NUMERO_MAZZI = 6;                          // Numero di mazzi nel sabot condiviso
 const TOTALE_CARTE_SABOT = NUMERO_MAZZI * 52;    // 312 carte totali per sabot
+// Solo il valore stringa esatto "true" abilita gli eventi test/cheat (punto 2: spenti di default)
+const TEST_EVENTS_ABILITATI = process.env.ENABLE_TEST_EVENTS === "true";
 
 // MEMORIA DELLE STANZE IN CORSO:
 // stanze: associa stanzaId (es. "stanza-1") allo stato condiviso del tavolo
@@ -186,28 +188,18 @@ function scegliValorePerTestDoppia(stanza, valorePreferito = 8, quantitaMinima =
 
 /**
  * Serializza una singola postazione giocatore includendo tutte le sue mani (incluse quelle da Split)
- * e i flag server-side `puoSplit` e `puoDouble` validi solo per la mano attiva del giocatore di turno.
+ * e i flag server-side `puoChiama`, `puoSplit` e `puoDouble` validi solo per la mano attiva del giocatore di turno.
  *
  * @param {object} giocatore - Giocatore memorizzato nella stanza.
  * @param {boolean} isGiocatoreDiTurno - Indica se il giocatore ha attualmente la parola.
- * @param {{value: number} | undefined} upcardDealer - Carta scoperta del banco (usata per l'offerta assicurazione).
  * @returns {object} Dati sicuri e completi del giocatore per il client.
  */
-function serializzaGiocatore(giocatore, isGiocatoreDiTurno, upcardDealer) {
+function serializzaGiocatore(giocatore, isGiocatoreDiTurno) {
     const maniVisibili = giocatore.mani.map((mano, indiceMano) => {
         const isManoAttiva =
             isGiocatoreDiTurno &&
             indiceMano === giocatore.indiceManoAttiva &&
             mano.stato === STATO_GIOCO.IN_CORSO;
-
-        // Assicurazione: offerta solo sulla mano iniziale (2 carte, non da split) quando l'upcard è un Asso
-        const puoAssicurazione =
-            isManoAttiva &&
-            !mano.daSplit &&
-            mano.carte.length === 2 &&
-            giocatore.mani.length === 1 &&
-            !giocatore.assicurazioneDecisa &&
-            upcardDealer?.value === 11;
 
         return {
             carte: mano.carte,
@@ -215,11 +207,10 @@ function serializzaGiocatore(giocatore, isGiocatoreDiTurno, upcardDealer) {
             stato: mano.stato,
             raddoppiata: mano.raddoppiata,
             daSplit: mano.daSplit,
-            assicurata: Boolean(giocatore.assicurazione),
+            puoChiama: isManoAttiva && puoFareChiama(mano),
             puoStai: isManoAttiva && puoFareStai(mano),
             puoSplit: isManoAttiva && puoFareSplit(mano.carte),
             puoDouble: isManoAttiva && puoFareDouble(mano),
-            puoAssicurazione,
             attendeCartaDopoSplit: isManoAttiva && mano.daSplit && mano.carte.length === 1
         };
     });
@@ -232,7 +223,6 @@ function serializzaGiocatore(giocatore, isGiocatoreDiTurno, upcardDealer) {
         posto: giocatore.posto,
         nome: giocatore.nome,
         indiceManoAttiva: giocatore.indiceManoAttiva,
-        assicurazione: Boolean(giocatore.assicurazione),
         mani: maniVisibili,
         // Campi di comodo/retrocompatibilità riferiti alla mano attiva (o alla prima mano)
         playerHand: manoRiferimento.carte,
@@ -244,7 +234,6 @@ function serializzaGiocatore(giocatore, isGiocatoreDiTurno, upcardDealer) {
 /**
  * Costruisce il pacchetto di stato del tavolo sicuro per l'invio ai client.
  * Nasconde la prima carta del banco durante la mano in corso ed esclude l'array del sabot.
- * Espone anche l'offerta di assicurazione (upcard del banco = Asso, solo a inizio turno iniziale).
  *
  * @param {object} stanza - Stanza di cui serializzare lo stato.
  * @returns {object} Stato filtrato pronto per l'evento Socket.io `tavolo:aggiornato`.
@@ -258,7 +247,7 @@ function costruisciStatoTavolo(stanza) {
     let carteBancoVisibili = [];
     if (stanza.dealerHand.length > 0) {
         carteBancoVisibili = nascondiCartaBanco
-            ? [{ card: "🂠", value: 0 }, stanza.dealerHand[1]]
+            ? [{ card: "🂠", value: 0 }, stanza.dealerHand[1] ?? { card: "", value: 0 }]
             : stanza.dealerHand;
     }
 
@@ -270,14 +259,11 @@ function costruisciStatoTavolo(stanza) {
             : calcolaPunteggio(stanza.dealerHand);
     }
 
-    // Offerta assicurazione: upcard del banco è un Asso e il giocatore è alla prima decisione iniziale
-    const upcardDealer = stanza.dealerHand[1];
-
     // Le carte degli altri giocatori sono pubbliche nel Blackjack reale
     const giocatoriVisibili = stanza.giocatori.map((giocatore, index) => {
         const isGiocatoreDiTurno =
             stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO && stanza.indiceTurno === index;
-        return serializzaGiocatore(giocatore, isGiocatoreDiTurno, upcardDealer);
+        return serializzaGiocatore(giocatore, isGiocatoreDiTurno);
     });
 
     return {
@@ -292,7 +278,8 @@ function costruisciStatoTavolo(stanza) {
         numeroCarteMazzo: stanza.deck.length,
         totaleCarteSabot: TOTALE_CARTE_SABOT,
         mazziInGioco: stanza.mazziInGioco,
-        avvisoTavolo: stanza.avvisoTavolo
+        avvisoTavolo: stanza.avvisoTavolo,
+        testEventsAbilitati: TEST_EVENTS_ABILITATI
     };
 }
 
@@ -382,6 +369,12 @@ function eseguiTurnoBanco(stanza) {
                 continue;
             }
 
+            // Il BJ naturale del banco batte qualsiasi 21 non naturale (punto 1: decisione concordata)
+            if (dealerHaBlackjackNaturale) {
+                mano.stato = STATO_GIOCO.SCONFITTA;
+                continue;
+            }
+
             const punteggioMano = calcolaPunteggio(mano.carte);
             if (punteggioDealer > 21) {
                 mano.stato = STATO_GIOCO.DEALER_SBALLATO;
@@ -401,6 +394,7 @@ function eseguiTurnoBanco(stanza) {
 /**
  * Se una mano derivata da uno Split ha una sola carta quando entra nel proprio turno,
  * pesca automaticamente la seconda carta dal sabot condiviso prima di mostrare le opzioni.
+ * Chiude subito la mano a 21 (auto-stand, non Blackjack naturale) o oltre 21 (sballo).
  *
  * @param {object} stanza - Stanza in gioco.
  * @param {object} mano - Mano attiva da completare con la seconda carta.
@@ -409,12 +403,18 @@ function assicuraSecondaCartaMano(stanza, mano) {
     if (mano && mano.daSplit && mano.carte.length === 1 && mano.stato === STATO_GIOCO.IN_CORSO) {
         mano.carte.push(pescaCarta(stanza));
         mano.punteggio = calcolaPunteggio(mano.carte);
+        if (mano.punteggio > 21) {
+            mano.stato = STATO_GIOCO.PLAYER_SBALLATO;
+        } else if (mano.punteggio === 21) {
+            mano.stato = STATO_GIOCO.STAI;
+        }
     }
 }
 
 /**
  * Avanza il turno al giocatore successivo con almeno una mano attiva.
  * Se non ci sono altri giocatori attivi, passa automaticamente la parola al banco.
+ * Se la mano appena attivata si chiude subito, propaga l'avanzamento a cascata.
  *
  * @param {object} stanza - Stanza in gioco.
  */
@@ -425,6 +425,9 @@ function avanzaTurno(stanza) {
         const prossimoGiocatore = stanza.giocatori[prossimoIndice];
         prossimoGiocatore.indiceManoAttiva = trovaProssimaManoAttiva(prossimoGiocatore, 0);
         assicuraSecondaCartaMano(stanza, prossimoGiocatore.mani[prossimoGiocatore.indiceManoAttiva]);
+        if (prossimoGiocatore.mani[prossimoGiocatore.indiceManoAttiva].stato !== STATO_GIOCO.IN_CORSO) {
+            avanzaManoOTurno(stanza);
+        }
     } else {
         eseguiTurnoBanco(stanza);
     }
@@ -432,29 +435,33 @@ function avanzaTurno(stanza) {
 
 /**
  * Avanza alla successiva mano attiva dello stesso giocatore (es. dopo uno Split),
- * pescando automaticamente la seconda carta della mano appena attivata.
- * Se il giocatore ha terminato tutte le proprie mani, passa al giocatore successivo o al banco.
+ * pescando automaticamente la seconda carta della mano appena attivata e saltando
+ * le mani che si chiudono subito a 21/sballo. Se il giocatore ha terminato tutte le
+ * proprie mani, passa al giocatore successivo o al banco.
  *
  * @param {object} stanza - Stanza in gioco.
  */
 function avanzaManoOTurno(stanza) {
     const giocatoreCorrente = stanza.giocatori[stanza.indiceTurno];
     if (!giocatoreCorrente) {
-        avanzaTurno(stanza);
+        eseguiTurnoBanco(stanza);
         return;
     }
 
-    const prossimaMano = trovaProssimaManoAttiva(
+    let prossimaMano = trovaProssimaManoAttiva(
         giocatoreCorrente,
         giocatoreCorrente.indiceManoAttiva + 1
     );
-    if (prossimaMano !== -1) {
+    while (prossimaMano !== -1) {
         giocatoreCorrente.indiceManoAttiva = prossimaMano;
         assicuraSecondaCartaMano(stanza, giocatoreCorrente.mani[prossimaMano]);
-    } else {
-        giocatoreCorrente.indiceManoAttiva = -1;
-        avanzaTurno(stanza);
+        if (giocatoreCorrente.mani[prossimaMano].stato === STATO_GIOCO.IN_CORSO) {
+            return;
+        }
+        prossimaMano = trovaProssimaManoAttiva(giocatoreCorrente, prossimaMano + 1);
     }
+    giocatoreCorrente.indiceManoAttiva = -1;
+    avanzaTurno(stanza);
 }
 
 /**
@@ -509,8 +516,6 @@ function avviaMano(stanza) {
     for (const giocatore of stanza.giocatori) {
         giocatore.mani = [creaManoVuota(STATO_GIOCO.IN_CORSO)];
         giocatore.indiceManoAttiva = 0;
-        giocatore.assicurazione = false;
-        giocatore.assicurazioneDecisa = false;
     }
 
     // Distribuzione iniziale in due giri (stile casinò reale)
@@ -532,6 +537,7 @@ function avviaMano(stanza) {
  * @param {string} socketId - Identificativo del giocatore che ha premuto il bottone test.
  */
 function avviaManoTestDoppia(stanza, socketId) {
+    if (!TEST_EVENTS_ABILITATI) return;
     if (stanza.giocatori.length === 0) return;
 
     const puoIniziare =
@@ -543,8 +549,6 @@ function avviaManoTestDoppia(stanza, socketId) {
     for (const giocatore of stanza.giocatori) {
         giocatore.mani = [creaManoVuota(STATO_GIOCO.IN_CORSO)];
         giocatore.indiceManoAttiva = 0;
-        giocatore.assicurazione = false;
-        giocatore.assicurazioneDecisa = false;
     }
 
     const valoreTest = scegliValorePerTestDoppia(stanza, 8, 2);
@@ -570,45 +574,6 @@ function avviaManoTestDoppia(stanza, socketId) {
     }
 
     stanza.avvisoTavolo = `Modalità Test Doppia attiva: coppia di valore ${valoreTest} forzata dal sabot.`;
-    finalizzaAvvioMano(stanza);
-}
-
-/**
- * Avvia una mano di test forzando l'upcard del banco ad Asso (asso crudo visibile) + carta coperta casuale,
- * così da mostrare il pulsante Assicurazione al giocatore di turno.
- *
- * @param {object} stanza - Stanza in cui avviare la mano di test.
- */
-function avviaManoTestAssicurazione(stanza) {
-    if (stanza.giocatori.length === 0) return;
-
-    const puoIniziare =
-        stanza.faseTavolo === FASE_TAVOLO.ATTESA_GIOCATORI ||
-        stanza.faseTavolo === FASE_TAVOLO.FINE_MANO;
-    if (!puoIniziare) return;
-
-    stanza.avvisoTavolo = null;
-    stanza.dealerHand = [];
-    for (const giocatore of stanza.giocatori) {
-        giocatore.mani = [creaManoVuota(STATO_GIOCO.IN_CORSO)];
-        giocatore.indiceManoAttiva = 0;
-        giocatore.assicurazione = false;
-        giocatore.assicurazioneDecisa = false;
-    }
-
-    // Distribuzione iniziale in due giri: la seconda carta del banco è l'upcard forzata ad Asso
-    for (let giro = 0; giro < 2; giro++) {
-        for (const giocatore of stanza.giocatori) {
-            giocatore.mani[0].carte.push(pescaCarta(stanza));
-        }
-        if (giro === 1) {
-            stanza.dealerHand.push(estraiCartaPerValore(stanza, 11));
-        } else {
-            stanza.dealerHand.push(pescaCarta(stanza));
-        }
-    }
-
-    stanza.avvisoTavolo = "Modalità Test Assicurazione: upcard del banco = Asso (seconda carta, asso crudo).";
     finalizzaAvvioMano(stanza);
 }
 
@@ -664,8 +629,6 @@ function aggiungiGiocatore(socket) {
         posto,
         nome: `Giocatore ${posto}`,
         indiceManoAttiva: -1,
-        assicurazione: false,
-        assicurazioneDecisa: false,
         mani: [creaManoVuota(STATO_GIOCO.ATTESA_PROSSIMA_MANO)]
     };
 
@@ -729,6 +692,9 @@ function rimuoviGiocatore(socketId) {
                 const prossimoGiocatore = stanza.giocatori[prossimoIndice];
                 prossimoGiocatore.indiceManoAttiva = trovaProssimaManoAttiva(prossimoGiocatore, 0);
                 assicuraSecondaCartaMano(stanza, prossimoGiocatore.mani[prossimoGiocatore.indiceManoAttiva]);
+                if (prossimoGiocatore.mani[prossimoGiocatore.indiceManoAttiva].stato !== STATO_GIOCO.IN_CORSO) {
+                    avanzaManoOTurno(stanza);
+                }
             } else {
                 eseguiTurnoBanco(stanza);
             }
@@ -763,7 +729,8 @@ function ottieniTurnoValido(socketId) {
 
 /**
  * Gestisce l'evento `giocatore:chiama`: estrae una carta dal sabot condiviso per la mano attiva.
- * Se il punteggio supera 21, marca la mano come sballata e passa alla mano/turno successivo.
+ * A 21 chiude in auto-`STAI` (mai Blackjack naturale), oltre 21 marca `PLAYER_SBALLATO`;
+ * in entrambi i casi avanza una sola volta. Rifiuta il Chiama quando non è più lecito pescare.
  *
  * @param {string} socketId - Identificativo del socket richiedente.
  */
@@ -771,15 +738,21 @@ function gestisciChiamaCarta(socketId) {
     const contesto = ottieniTurnoValido(socketId);
     if (!contesto) return;
 
-    const { stanza, giocatore, mano } = contesto;
-    giocatore.assicurazioneDecisa = true;
+    const { stanza, mano } = contesto;
+    if (!puoFareChiama(mano)) return;
+
     mano.carte.push(pescaCarta(stanza));
     mano.punteggio = calcolaPunteggio(mano.carte);
 
     if (mano.punteggio > 21) {
         mano.stato = STATO_GIOCO.PLAYER_SBALLATO;
-        avanzaManoOTurno(stanza);
+    } else if (mano.punteggio === 21) {
+        mano.stato = STATO_GIOCO.STAI;
+    } else {
+        inviaStatoTavolo(stanza);
+        return;
     }
+    avanzaManoOTurno(stanza);
 
     inviaStatoTavolo(stanza);
 }
@@ -795,10 +768,9 @@ function gestisciStai(socketId) {
     const contesto = ottieniTurnoValido(socketId);
     if (!contesto) return;
 
-    const { stanza, giocatore, mano } = contesto;
+    const { stanza, mano } = contesto;
     if (!puoFareStai(mano)) return;
 
-    giocatore.assicurazioneDecisa = true;
     mano.stato = STATO_GIOCO.STAI;
     avanzaManoOTurno(stanza);
 
@@ -816,10 +788,9 @@ function gestisciRaddoppia(socketId) {
     const contesto = ottieniTurnoValido(socketId);
     if (!contesto) return;
 
-    const { stanza, giocatore, mano } = contesto;
+    const { stanza, mano } = contesto;
     if (!puoFareDouble(mano)) return;
 
-    giocatore.assicurazioneDecisa = true;
     mano.raddoppiata = true;
     mano.carte.push(pescaCarta(stanza));
     mano.punteggio = calcolaPunteggio(mano.carte);
@@ -872,7 +843,6 @@ function gestisciSplit(socketId) {
 
     const { stanza, giocatore, mano } = contesto;
     if (!puoFareSplit(mano.carte)) return;
-    giocatore.assicurazioneDecisa = true;
 
     const [primaCarta, secondaCarta] = mano.carte;
 
@@ -891,34 +861,12 @@ function gestisciSplit(socketId) {
 
     giocatore.mani.splice(giocatore.indiceManoAttiva + 1, 0, secondaMano);
 
-    // La mano attiva riceve subito in automatico la sua 2ª carta e offre le opzioni di gioco
+    // La mano attiva riceve subito in automatico la sua 2ª carta; se si chiude subito (21/sballo),
+    // avanza a cascata senza restituire un turno cliccabile (punto 1)
     assicuraSecondaCartaMano(stanza, mano);
-    inviaStatoTavolo(stanza);
-}
-
-/**
- * Gestisce l'evento `giocatore:assicurazione`: accetta l'assicurazione sulla mano iniziale
- * quando l'upcard del banco è un Asso. L'opzione è disponibile una sola volta prima di altre azioni.
- *
- * @param {string} socketId - Identificativo del socket richiedente.
- */
-function gestisciAssicurazione(socketId) {
-    const contesto = ottieniTurnoValido(socketId);
-    if (!contesto) return;
-
-    const { stanza, giocatore, mano } = contesto;
-    const upcardDealer = stanza.dealerHand[1];
-    const puoAssicurare =
-        !mano.daSplit &&
-        mano.carte.length === 2 &&
-        giocatore.mani.length === 1 &&
-        !giocatore.assicurazioneDecisa &&
-        upcardDealer?.value === 11;
-    if (!puoAssicurare) return;
-
-    giocatore.assicurazione = true;
-    giocatore.assicurazioneDecisa = true;
-    stanza.avvisoTavolo = `${giocatore.nome} ha preso l'assicurazione.`;
+    if (mano.stato !== STATO_GIOCO.IN_CORSO) {
+        avanzaManoOTurno(stanza);
+    }
     inviaStatoTavolo(stanza);
 }
 
@@ -927,10 +875,12 @@ function gestisciAssicurazione(socketId) {
  * - se la mano attiva ha 1 carta, pesca subito una seconda carta dello stesso valore;
  * - se la mano attiva è in gioco con 2+ carte, prepara in cima al sabot una carta dello stesso
  *   valore della prima carta così che la prossima pesca automatica (es. dopo Split) formi una coppia.
+ * Disabilitato quando ENABLE_TEST_EVENTS non è "true" (punto 2).
  *
  * @param {string} socketId - Identificativo del socket richiedente.
  */
 function gestisciTestPescaDoppia(socketId) {
+    if (!TEST_EVENTS_ABILITATI) return;
     const contesto = ottieniTurnoValido(socketId);
     if (!contesto) return;
 
@@ -941,7 +891,13 @@ function gestisciTestPescaDoppia(socketId) {
     if (mano.carte.length === 1) {
         mano.carte.push(estraiCartaPerValore(stanza, valoreTarget));
         mano.punteggio = calcolaPunteggio(mano.carte);
+        if (mano.punteggio > 21) {
+            mano.stato = STATO_GIOCO.PLAYER_SBALLATO;
+        } else if (mano.punteggio === 21) {
+            mano.stato = STATO_GIOCO.STAI;
+        }
         stanza.avvisoTavolo = `Modalità Test Doppia: forzata una seconda carta di valore ${valoreTarget}.`;
+        if (mano.stato !== STATO_GIOCO.IN_CORSO) avanzaManoOTurno(stanza);
     } else if (preparaProssimaCartaPerValore(stanza, valoreTarget)) {
         stanza.avvisoTavolo = `Modalità Test Doppia: prossima carta preparata con valore ${valoreTarget}.`;
     }
@@ -984,40 +940,27 @@ io.on("connection", (socket) => {
         gestisciRaddoppia(socket.id);
     });
 
-    // Il giocatore di turno accetta l'assicurazione (solo se l'upcard del banco è un Asso)
-    socket.on("giocatore:assicurazione", () => {
-        gestisciAssicurazione(socket.id);
-    });
-
-    // Richiesta di avvio di una nuova mano di test con coppia forzata dal sabot
-    socket.on("partita:testDoppia", () => {
-        const stanzaId = socketAStanza.get(socket.id);
-        const stanza = stanzaId ? stanze.get(stanzaId) : null;
-        if (!stanza) return;
-
-        console.log(`Richiesta mano Test Doppia da ${socket.id} in ${stanza.id}`);
-        avviaManoTestDoppia(stanza, socket.id);
-    });
-
-    // Richiesta di avvio di una mano di test con upcard del banco = Asso (per testare l'assicurazione)
-    socket.on("partita:testAssicurazione", () => {
-        const stanzaId = socketAStanza.get(socket.id);
-        const stanza = stanzaId ? stanze.get(stanzaId) : null;
-        if (!stanza) return;
-
-        console.log(`Richiesta mano Test Assicurazione da ${socket.id} in ${stanza.id}`);
-        avviaManoTestAssicurazione(stanza);
-    });
-
     // Il giocatore di turno divide la mano attiva in due mani (re-split illimitato)
     socket.on("giocatore:split", () => {
         gestisciSplit(socket.id);
     });
 
-    // Durante il test su mano splittata da 1 carta, forza una seconda carta dello stesso valore
-    socket.on("giocatore:testPescaDoppia", () => {
-        gestisciTestPescaDoppia(socket.id);
-    });
+    // Eventi test/cheat registrati solo con ENABLE_TEST_EVENTS=true (punto 2)
+    if (TEST_EVENTS_ABILITATI) {
+        socket.on("partita:testDoppia", () => {
+            const stanzaId = socketAStanza.get(socket.id);
+            const stanza = stanzaId ? stanze.get(stanzaId) : null;
+            if (!stanza) return;
+
+            console.log(`Richiesta mano Test Doppia da ${socket.id} in ${stanza.id}`);
+            avviaManoTestDoppia(stanza, socket.id);
+        });
+
+        // Durante il test su mano splittata da 1 carta, forza una seconda carta dello stesso valore
+        socket.on("giocatore:testPescaDoppia", () => {
+            gestisciTestPescaDoppia(socket.id);
+        });
+    }
 
     // Pulizia alla chiusura della pagina o caduta della connessione
     socket.on("disconnect", () => {

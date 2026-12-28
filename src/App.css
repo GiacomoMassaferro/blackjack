@@ -534,25 +534,11 @@
   border: 1px solid #ce93d8;
 }
 
-/* Bottone Assicurazione */
-.insurance-btn {
-  background: linear-gradient(135deg, #f9a825 0%, #f57f17 100%);
-  color: #1a1a1a;
-  border: 1px solid #fff176;
-}
-
 /* Bottone Test Doppia (Debug / Split incatenati) */
 .test-btn {
   background: linear-gradient(135deg, #00838f 0%, #004d40 100%);
   color: #e0f7fa;
   border: 2px dashed #4dd0e1;
-}
-
-/* Bottone Test Assicurazione (Debug: upcard banco = Asso) */
-.test-insurance-btn {
-  background: linear-gradient(135deg, #ff8f00 0%, #e65100 100%);
-  color: #fff8e1;
-  border: 2px dashed #ffd54f;
 }
 
 /* Bottone Nuova Partita */

@@ -1,4 +1,5 @@
 import { STATO_GIOCO } from "./statiGioco.js";
+import calcolaPunteggio from "./calcolaPunteggio.js";
 
 /**
  * Crea la struttura iniziale di una singola mano appartenente a un giocatore.
@@ -78,4 +79,19 @@ export function puoFareDouble(mano) {
         return false;
     }
     return mano.carte.length === 2 && !mano.raddoppiata;
+}
+
+/**
+ * Verifica se una mano può ancora ricevere una carta con "Chiama Carta".
+ * A 21 la mano viene chiusa automaticamente (auto-stand), quindi non si può più pescare;
+ * il controllo usa il punteggio calcolato per gestire correttamente gli assi soft/hard.
+ *
+ * @param {{carte: Array<{card: string, value: number}>}} mano - Oggetto mano da valutare.
+ * @returns {boolean} True se è lecito chiamare un'altra carta, altrimenti false.
+ */
+export function puoFareChiama(mano) {
+    if (!mano || !Array.isArray(mano.carte) || mano.carte.length === 0) {
+        return false;
+    }
+    return calcolaPunteggio(mano.carte) < 21;
 }

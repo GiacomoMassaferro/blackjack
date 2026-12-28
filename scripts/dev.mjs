@@ -59,11 +59,13 @@ function chiudiTutto(codiceUscita = 0) {
  *
  * @param {string} etichetta - Nome del servizio ("SERVER" o "CLIENT").
  * @param {string[]} args - Argomenti passati all'eseguibile Node.js.
+ * @param {NodeJS.ProcessEnv} [envExtra={}] - Variabili d'ambiente aggiuntive per il figlio.
  * @returns {import("node:child_process").ChildProcess} Istanza del processo avviato.
  */
-function avviaProcesso(etichetta, args) {
+function avviaProcesso(etichetta, args, envExtra = {}) {
   const proc = spawn(process.execPath, args, {
     cwd: rootDir,
+    env: { ...process.env, ...envExtra },
     stdio: ["ignore", "pipe", "pipe"]
   });
 
@@ -85,9 +87,16 @@ function avviaProcesso(etichetta, args) {
 process.on("SIGINT", () => chiudiTutto(0));
 process.on("SIGTERM", () => chiudiTutto(0));
 
-// Eventuali argomenti extra passati a `pnpm dev -- ...` vengono inoltrati a Vite
-const argomentiVite = process.argv.slice(2);
+// Flag locale comodo `--test-events`: abilita gli eventi test solo sul server figlio
+// e non viene inoltrato a Vite (evita di passare un argomento sconosciuto al dev server).
+const argomenti = process.argv.slice(2);
+const testEvents = argomenti.includes("--test-events");
+const argomentiVite = argomenti.filter((argomento) => argomento !== "--test-events");
+
+if (testEvents) {
+  process.stdout.write("[SERVER] ENABLE_TEST_EVENTS=true (eventi test attivi solo in locale)\n");
+}
 
 // Avvio simultaneo del server Socket.io e del frontend Vite
-avviaProcesso("SERVER", [serverEntry]);
+avviaProcesso("SERVER", [serverEntry], testEvents ? { ENABLE_TEST_EVENTS: "true" } : {});
 avviaProcesso("CLIENT", [viteEntry, ...argomentiVite]);

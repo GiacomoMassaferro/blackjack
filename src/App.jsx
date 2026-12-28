@@ -36,6 +36,8 @@ function App() {
   const [totaleCarteSabot, setTotaleCarteSabot] = useState(312);
   const [mazziInGioco, setMazziInGioco] = useState(6);
   const [avvisoTavolo, setAvvisoTavolo] = useState(null);
+  // Flag di abilitazione degli eventi test dal server: default false (fail-closed)
+  const [testEventsAbilitati, setTestEventsAbilitati] = useState(false);
   const [nickname, setNickname] = useState(() => {
     try {
       return localStorage.getItem('blackjack:nickname') ?? '';
@@ -86,12 +88,19 @@ function App() {
       setTotaleCarteSabot(dati.totaleCarteSabot);
       setMazziInGioco(dati.mazziInGioco);
       setAvvisoTavolo(dati.avvisoTavolo);
+      setTestEventsAbilitati(Boolean(dati.testEventsAbilitati));
     }
 
     // 1. ASCOLTO (Setup): registrazione degli eventi Socket.io
     socket.on('connect', gestisciConnessione);
     socket.on('disconnect', gestisciDisconnessione);
     socket.on('tavolo:aggiornato', gestisciAggiornamentoTavolo);
+
+    // Se il socket era già connesso prima della registrazione dei listener, applichiamo subito
+    // lo stato di connessione e il nickname salvato (evita la race su connessioni molto rapide).
+    if (socket.connected) {
+      gestisciConnessione();
+    }
 
     // 2. PULIZIA (Cleanup): rimuove gli ascoltatori quando il componente si smonta
     return () => {
@@ -127,13 +136,6 @@ function App() {
    */
   function dividi() {
     socket.emit('giocatore:split');
-  }
-
-  /**
-   * Invia al server la richiesta di prendere l'assicurazione (solo con Asso del banco).
-   */
-  function assicurazione() {
-    socket.emit('giocatore:assicurazione');
   }
 
   /**
@@ -174,14 +176,6 @@ function App() {
   }
 
   /**
-   * Funzione di test per avviare una mano con upcard del banco = Asso (asso crudo) + carta coperta casuale.
-   * Serve a verificare la comparsa del pulsante Assicurazione.
-   */
-  function forzaAssicurazioneTest() {
-    socket.emit('partita:testAssicurazione');
-  }
-
-  /**
    * Restituisce l'elenco normalizzato delle mani di un giocatore per la visualizzazione.
    *
    * @param {object} giocatore - Dati della postazione giocatore ricevuti dal server.
@@ -198,8 +192,11 @@ function App() {
         stato: giocatore.stato ?? STATO_GIOCO.ATTESA_PROSSIMA_MANO,
         raddoppiata: false,
         daSplit: false,
+        puoChiama: false,
+        puoStai: false,
         puoSplit: false,
-        puoDouble: false
+        puoDouble: false,
+        attendeCartaDopoSplit: false
       }
     ];
   }
@@ -234,6 +231,7 @@ function App() {
     indiceManoAttivaCorrente >= 0 ? maniGiocatoreAttivo[indiceManoAttivaCorrente] : null;
   const isMioTurno =
     giocatoreAttivo?.id === mioId && manoAttivaCorrente?.stato === STATO_GIOCO.IN_CORSO;
+  const puoChiama = isMioTurno && Boolean(manoAttivaCorrente?.puoChiama ?? false);
   const puoStai = isMioTurno && Boolean(manoAttivaCorrente?.puoStai ?? manoAttivaCorrente?.carte.length >= 2);
   // Double consentito rigorosamente solo con esattamente 2 carte e mano non già raddoppiata
   const puoDouble =
@@ -242,7 +240,6 @@ function App() {
     manoAttivaCorrente?.carte.length === 2 &&
     !manoAttivaCorrente?.raddoppiata;
   const puoSplit = isMioTurno && Boolean(manoAttivaCorrente?.puoSplit);
-  const puoAssicurazione = isMioTurno && Boolean(manoAttivaCorrente?.puoAssicurazione);
   const puoAvviareMano =
     connesso &&
     giocatori.length > 0 &&
@@ -407,7 +404,7 @@ function App() {
           <button
             className="action-btn hit-btn"
             onClick={chiamaCarta}
-            disabled={!isMioTurno}
+            disabled={!puoChiama}
           >
             Chiama Carta
           </button>
@@ -436,29 +433,16 @@ function App() {
             Split
           </button>
 
-          {puoAssicurazione && (
-            <button className="action-btn insurance-btn" onClick={assicurazione}>
-              Assicurazione
+          {testEventsAbilitati && (
+            <button
+              className="action-btn test-btn"
+              onClick={forzaDoppiaTest}
+              disabled={!puoTestDoppia}
+              title="Avvia una mano con coppia forzata dal sabot o prepara la prossima carta uguale per incatenare più Split"
+            >
+              {isMioTurno ? "Test: Prepara Doppia" : "Test Doppia"}
             </button>
           )}
-
-          <button
-            className="action-btn test-btn"
-            onClick={forzaDoppiaTest}
-            disabled={!puoTestDoppia}
-            title="Avvia una mano con coppia forzata dal sabot o prepara la prossima carta uguale per incatenare più Split"
-          >
-            {isMioTurno ? "Test: Prepara Doppia" : "Test Doppia"}
-          </button>
-
-          <button
-            className="action-btn test-insurance-btn"
-            onClick={forzaAssicurazioneTest}
-            disabled={!puoAvviareMano}
-            title="Avvia una mano di test con Asso scoperto del banco (asso crudo) + carta coperta casuale"
-          >
-            Test Assicurazione
-          </button>
 
           {puoAvviareMano && (
             <button className="action-btn replay-btn" onClick={nuovaPartita}>
