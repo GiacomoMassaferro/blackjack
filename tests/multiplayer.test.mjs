@@ -168,6 +168,7 @@ describe("Multiplayer Socket.io (stanze, anti-cheat, turni, sabot, sicurezza tes
     assert.equal(room[0].getStato().numeroCarteMazzo, sabotPrima);
 
     // Disconnessione del giocatore precedente al turno attivo preserva indiceTurno sullo stesso giocatore
+    const postoPrimoAttivo = st.giocatori[idxAttivo].posto;
     const primoAttivo = room.find((c) => c.socket.id === st.giocatori[idxAttivo].id);
     const dopoPrimoStaP = attendiTavolo(
       room[0].socket,
@@ -184,10 +185,10 @@ describe("Multiplayer Socket.io (stanze, anti-cheat, turni, sabot, sicurezza tes
       const dopoDisc = await dopoDiscP;
       assert.equal(dopoDisc.giocatori[dopoDisc.indiceTurno]?.id, idAttivoOra);
 
-      // Ingresso a metà mano sul posto inferiore liberato (#1): entra in ATTESA_PROSSIMA_MANO senza spostare il turno
+      // Ingresso a metà mano sul posto liberato: entra in ATTESA_PROSSIMA_MANO senza spostare il turno
       const mid = await connettiClient(server.url, sockets);
       const seatMid = mid.getStato().giocatori.find((g) => g.id === mid.socket.id);
-      assert.equal(seatMid.posto, 1);
+      assert.equal(seatMid.posto, postoPrimoAttivo);
       assert.equal(seatMid.stato, "ATTESA_PROSSIMA_MANO");
       assert.equal(mid.getStato().giocatori[mid.getStato().indiceTurno]?.id, idAttivoOra);
     }

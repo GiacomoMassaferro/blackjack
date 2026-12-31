@@ -3,14 +3,56 @@ import express from "express";          // Framework web minimale per Node.js
 import { Server } from "socket.io";     // Gestore dei canali WebSocket bidirezionali
 import cors from "cors";                // Permette a domini/porte diverse di comunicare (React -> Node)
 import { createServer } from "http";    // Server HTTP nativo di Node (necessario a Socket.io)
+import fs from "node:fs";               // Controllo esistenza della build statica dist/
+import path from "node:path";           // Gestione sicura dei percorsi cross-platform
+import { fileURLToPath } from "node:url"; // Risoluzione di dist/ rispetto a server/server.js
 import calcolaPunteggio from "../src/utility/calcolaPunteggio.js";
 import nuovoMazzo from "../src/utility/nuovoMazzo.js";
 import { creaManoVuota, puoFareSplit, puoFareDouble, puoFareStai, puoFareChiama } from "../src/utility/regoleMano.js";
 import { STATO_GIOCO, FASE_TAVOLO } from "../src/utility/statiGioco.js";
 
+/**
+ * Valida e restituisce la porta HTTP del server letta da `process.env.PORT`.
+ * Consente `0` per i test su porta effimera e usa `3001` come fallback sicuro.
+ *
+ * @param {string | undefined} rawPort - Valore grezzo di `process.env.PORT`.
+ * @returns {number} Porta valida in `[0, 65535]`.
+ */
+function risolviPorta(rawPort) {
+    if (rawPort === undefined || rawPort.trim() === "") return 3001;
+    const parsed = Number(rawPort);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535) {
+        return parsed;
+    }
+    return 3001;
+}
+
+/**
+ * Costruisce la policy CORS condivisa tra Express e Socket.io.
+ * Se `CORS_ORIGIN` è valorizzata usa una lista esplicita separata da virgole;
+ * altrimenti in sviluppo resta permissiva per locale/LAN e in produzione blocca cross-origin.
+ *
+ * @param {string | undefined} rawOrigins - Valore grezzo di `process.env.CORS_ORIGIN`.
+ * @param {string | undefined} nodeEnv - Valore di `process.env.NODE_ENV`.
+ * @returns {boolean | string[]} Policy `origin` compatibile con `cors` e Socket.io.
+ */
+function risolviCorsOrigin(rawOrigins, nodeEnv) {
+    if (typeof rawOrigins === "string" && rawOrigins.trim().length > 0) {
+        return rawOrigins
+            .split(",")
+            .map((voce) => voce.trim())
+            .filter(Boolean);
+    }
+    return nodeEnv === "production" ? false : true;
+}
+
 // 2. CONFIGURAZIONE DELL'APPLICAZIONE E COSTANTI DI GIOCO
 const app = express();
-const port = process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 3001;
+const port = risolviPorta(process.env.PORT);
+const corsOrigin = risolviCorsOrigin(process.env.CORS_ORIGIN, process.env.NODE_ENV);
+const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const indexHtmlPath = path.join(distDir, "index.html");
+const hasDistBuild = fs.existsSync(indexHtmlPath);
 const MAX_GIOCATORI = 4;                         // Ogni 4 giocatori viene creata automaticamente una nuova stanza
 const NUMERO_MAZZI = 6;                          // Numero di mazzi nel sabot condiviso
 const TOTALE_CARTE_SABOT = NUMERO_MAZZI * 52;    // 312 carte totali per sabot
@@ -27,17 +69,30 @@ const TEST_EVENTS_ABILITATI = process.env.ENABLE_TEST_EVENTS === "true";
 const stanze = new Map();
 const socketAStanza = new Map();
 
-// Abilita CORS per le normali richieste HTTP di Express
-app.use(cors());
+// Abilita CORS coerente per le richieste HTTP di Express
+app.use(cors({ origin: corsOrigin, methods: ["GET", "POST"] }));
+
+// Serve la build statica di produzione (`dist/`) con fallback SPA compatibile con Express 5
+if (hasDistBuild) {
+    app.use(express.static(distDir));
+    app.use((req, res, next) => {
+        if (req.method !== "GET" || req.path.startsWith("/socket.io")) {
+            next();
+            return;
+        }
+        res.sendFile(indexHtmlPath);
+    });
+} else if (process.env.NODE_ENV === "production") {
+    console.warn("Attenzione: dist/index.html non trovato. Esegui `pnpm build` prima di `pnpm start`.");
+}
 
 // Creiamo il server HTTP incapsulando Express
 const httpServer = createServer(app);
 
-// Creiamo l'istanza di Socket.io agganciandola al server HTTP.
-// Con `origin: true` accettiamo le connessioni locali provenienti sia da localhost sia dalla LAN.
+// Creiamo l'istanza di Socket.io agganciandola al server HTTP con la stessa policy CORS di Express
 const io = new Server(httpServer, {
     cors: {
-        origin: true,
+        origin: corsOrigin,
         methods: ["GET", "POST"]
     }
 });

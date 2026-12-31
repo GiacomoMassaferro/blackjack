@@ -162,19 +162,13 @@
 ### Fase 9 — Quando vuoi metterlo online (Priorità 7–8)
 
 #### Punto 7 — Porta e CORS configurabili con env e server che serve la build del client
-- [ ] **Variabili d'ambiente** in `server/server.js` (commentate in italiano):
-  - `PORT`: `const port = Number(process.env.PORT) || 3001;` (validare range `1..65535` con fallback sicuro; supportare anche `process.env.HOST`/`0.0.0.0` per il bind in container/cloud).
-  - `CORS_ORIGIN`: in sviluppo default permissivo locale/LAN (`origin: true` solo se `NODE_ENV !== "production"` o lista esplicita), in produzione lista separata da virgole (`process.env.CORS_ORIGIN.split(",").map(s => s.trim())`) applicata **sia** a `app.use(cors({ origin }))` **sia** a `new Server(httpServer, { cors: { origin, methods: ["GET", "POST"] } })` (oggi entrambi sono hardcoded `origin: true`).
-  - Propagazione di `PORT` al proxy di `vite.config.js` (`target: process.env.VITE_SERVER_URL || \`http://127.0.0.1:${process.env.PORT || 3001}\``) e in `scripts/dev.mjs` così `PORT` personalizzata funziona anche in `pnpm dev`. Documentare `.env.example` (senza segreti) e variabili nel `README.md`.
-- [ ] **Build statica servita da Express** (`server/server.js`, attenzione: il progetto usa **Express `^5.3.0`**):
-  - Risolvere il percorso di `dist/` rispetto al file server (`fileURLToPath(new URL("../dist", import.meta.url))`), usare `app.use(express.static(distPath))` e una route di fallback SPA compatibile con **Express 5 / path-to-regexp v8** (evitare `app.get("*", ...)` che in Express 5 solleva `Missing parameter name`: usare middleware finale per richieste `GET` che non iniziano con `/socket.io` e accettano HTML → `res.sendFile(path.join(distPath, "index.html"))`).
-  - Fallback condizionato a esistenza di `dist/index.html` (`fs.existsSync`), con messaggio chiaro in console se si avvia `pnpm start` senza aver lanciato `pnpm build`.
-- [ ] **Script root e comando di produzione:** aggiungere in `package.json` root `"start": "node server/server.js"` (oggi presente solo in `server/package.json` che avvia `server.js` con cwd `server/` — verificare che i path statici funzionino da entrambi) e documentare flusso deploy:
-  1. `pnpm install` (+ dipendenze server)
-  2. `pnpm build`
-  3. `PORT=... CORS_ORIGIN=https://... pnpm start`
-  Il client usa già `io()` sulla stessa origine (`src/App.jsx`), quindi build statica e WebSocket condividono dominio e porta senza CORS cross-origin quando serviti dallo stesso server.
-- [ ] **Test di verifica:** `pnpm build` + avvio con `PORT` custom → `GET /` restituisce l'`index.html` di `dist/`, asset `/assets/*` serviti correttamente, connessione Socket.io funzionante sulla stessa porta; `CORS_ORIGIN` ristretto blocca origini non in lista in produzione e accetta quella configurata.
+- [x] **Variabili d'ambiente** in `server/server.js` (`risolviPorta`, `risolviCorsOrigin`):
+  - [x] `PORT` validata (`0..65535`, default `3001`) e propagata al proxy in `vite.config.js` (`VITE_SERVER_URL` / `PORT`).
+  - [x] `CORS_ORIGIN` (lista separata da virgole) applicata **sia** a Express `cors()` **sia** a Socket.io; in sviluppo default permissivo locale/LAN, in produzione senza `CORS_ORIGIN` blocca cross-origin.
+  - [x] Creato `.env.example` (senza segreti).
+- [x] **Build statica servita da Express 5** (`dist/` con `fileURLToPath`, middleware fallback SPA compatibile Express 5 / path-to-regexp v8 che esclude `/socket.io`, warning se `dist/index.html` manca in produzione).
+- [x] Aggiunto `"start": "node server/server.js"` in `package.json` root.
+- [x] **Test:** aggiunto `tests/deploy.test.mjs` (`GET /`, fallback SPA, `CORS_ORIGIN` allow/block, Socket.io sulla stessa porta).
 
 #### Punto 8 — Stanze private con codice per giocare con amici
 - [ ] **Modello stanze sul server:** estendere `creaStanza` e la struttura `stanza` con `codice` (stringa univoca di **5–6 caratteri alfanumerici maiuscoli non ambigui**, es. esclusi `0/O`, `1/I`, generata con controllo di unicità sulle stanze attive) e `privata: boolean` (più eventualmente `codice` come chiave di ricerca oltre a `id`/`numero`).
@@ -320,6 +314,13 @@
 ---
 
 ## 4. Changelog
+
+### [Non rilasciato — Punto 7 completato: env PORT/CORS_ORIGIN e serving dist/ su Express 5] - 2026-12-31
+- **Push su GitHub (`f50d0cf`):** pushati `25f8c22` e `f50d0cf` su `origin/test-multiplayer`.
+- **`server/server.js`:** aggiunti `risolviPorta()` (validazione `0..65535`, default `3001`), `risolviCorsOrigin()` (lista da `CORS_ORIGIN`, permissiva solo in dev, applicata a Express e Socket.io) e serving statico di `dist/` con fallback SPA compatibile con **Express 5** (escluso `/socket.io`).
+- **`package.json`, `vite.config.js`, `.env.example`:** aggiunto `"start": "node server/server.js"` in root, proxy Vite configurabile via `VITE_SERVER_URL`/`PORT`, creato `.env.example`.
+- **`tests/deploy.test.mjs`:** verificati `GET /`, fallback SPA, `CORS_ORIGIN` allow/block e Socket.io sulla stessa porta.
+- **Verifiche:** `node --check server/server.js`, `oxlint` (0/0 su 18 file), `vite build` OK; `node --test tests/*.test.mjs` → **17/17 passati** (risolto il test flaky in `tests/multiplayer.test.mjs:190` usando `postoPrimoAttivo` invece di `1` cablato). Modifiche lasciate **non committate**.
 
 ### [Non rilasciato — Punto 6: riconnessione 30s, timer turno 10s e CircularTimer] - 2026-12-31
 - **`server/server.js`:** aggiunti `TURNO_TIMEOUT_MS = 10000` (auto-`STAI` allo scadere, reset a ogni mossa valida) e `TEMPO_RICONNESSIONE_MS = 30000` (grace period su `disconnect` con `sessionId` e `connesso`, ripristino stanza/posto/carte alla riconnessione, skip mano per i disconnessi all'avvio di `avviaMano`). Esposti `prossimaManoDurataMs`, `turnoScadeAlle`, `turnoDurataMs` e `giocatore.connesso` in `tavolo:aggiornato`.
