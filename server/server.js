@@ -10,10 +10,12 @@ import { STATO_GIOCO, FASE_TAVOLO } from "../src/utility/statiGioco.js";
 
 // 2. CONFIGURAZIONE DELL'APPLICAZIONE E COSTANTI DI GIOCO
 const app = express();
-const port = 3001;
+const port = process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 3001;
 const MAX_GIOCATORI = 4;                         // Ogni 4 giocatori viene creata automaticamente una nuova stanza
 const NUMERO_MAZZI = 6;                          // Numero di mazzi nel sabot condiviso
 const TOTALE_CARTE_SABOT = NUMERO_MAZZI * 52;    // 312 carte totali per sabot
+const DURATA_MOSTRA_CARTE_FINE_MANO_MS = 10000;  // Le carte restano visibili 10 s dopo la fine della mano
+const DURATA_TIMER_NUOVA_MANO_MS = 60000;        // Countdown automatico di 60 s per l'inizio della nuova mano
 // Solo il valore stringa esatto "true" abilita gli eventi test/cheat (punto 2: spenti di default)
 const TEST_EVENTS_ABILITATI = process.env.ENABLE_TEST_EVENTS === "true";
 
@@ -78,7 +80,10 @@ function creaStanza() {
         giocatori: [],
         indiceTurno: -1,
         faseTavolo: FASE_TAVOLO.ATTESA_GIOCATORI,
-        avvisoTavolo: null
+        avvisoTavolo: null,
+        prossimaManoAlle: null,
+        timerPuliziaTavolo: null,
+        timerProssimaMano: null
     };
 
     stanze.set(id, nuovaStanza);
@@ -279,8 +284,75 @@ function costruisciStatoTavolo(stanza) {
         totaleCarteSabot: TOTALE_CARTE_SABOT,
         mazziInGioco: stanza.mazziInGioco,
         avvisoTavolo: stanza.avvisoTavolo,
+        prossimaManoAlle: stanza.prossimaManoAlle,
         testEventsAbilitati: TEST_EVENTS_ABILITATI
     };
+}
+
+/**
+ * Annulla eventuali timer attivi di pulizia tavolo o avvio automatico della nuova mano.
+ *
+ * @param {object} stanza - Stanza di cui ripulire i timer.
+ */
+function annullaTimerStanza(stanza) {
+    if (stanza.timerPuliziaTavolo) {
+        clearTimeout(stanza.timerPuliziaTavolo);
+        stanza.timerPuliziaTavolo = null;
+    }
+    if (stanza.timerProssimaMano) {
+        clearTimeout(stanza.timerProssimaMano);
+        stanza.timerProssimaMano = null;
+    }
+    stanza.prossimaManoAlle = null;
+}
+
+/**
+ * Ripulisce le carte dal tavolo dopo la fine della mano, riportando la stanza
+ * in `ATTESA_GIOCATORI` così che il timer per la nuova mano compaia al posto del banco.
+ *
+ * @param {object} stanza - Stanza da ripulire.
+ */
+function pulisciCarteTavolo(stanza) {
+    if (stanza.faseTavolo !== FASE_TAVOLO.FINE_MANO) return;
+    stanza.dealerHand = [];
+    for (const giocatore of stanza.giocatori) {
+        giocatore.mani = [creaManoVuota(STATO_GIOCO.ATTESA_PROSSIMA_MANO)];
+        giocatore.indiceManoAttiva = -1;
+    }
+    stanza.faseTavolo = FASE_TAVOLO.ATTESA_GIOCATORI;
+    inviaStatoTavolo(stanza);
+}
+
+/**
+ * Pianifica l'avvio automatico della prossima mano dopo 60 secondi.
+ * Se viene chiamato al termine di una mano (`conPuliziaCarte = true`), programma anche
+ * la sparizione delle carte dal tavolo dopo 10 secondi.
+ *
+ * @param {object} stanza - Stanza su cui avviare il countdown.
+ * @param {boolean} [conPuliziaCarte=false] - Se true, rimuove le carte dopo 10 s.
+ */
+function avviaTimerProssimaMano(stanza, conPuliziaCarte = false) {
+    annullaTimerStanza(stanza);
+    if (stanza.giocatori.length === 0) return;
+
+    stanza.prossimaManoAlle = Date.now() + DURATA_TIMER_NUOVA_MANO_MS;
+
+    if (conPuliziaCarte) {
+        stanza.timerPuliziaTavolo = setTimeout(() => {
+            stanza.timerPuliziaTavolo = null;
+            pulisciCarteTavolo(stanza);
+        }, DURATA_MOSTRA_CARTE_FINE_MANO_MS);
+        stanza.timerPuliziaTavolo.unref?.();
+    }
+
+    stanza.timerProssimaMano = setTimeout(() => {
+        stanza.timerProssimaMano = null;
+        stanza.prossimaManoAlle = null;
+        if (stanza.giocatori.length > 0) {
+            avviaMano(stanza);
+        }
+    }, DURATA_TIMER_NUOVA_MANO_MS);
+    stanza.timerProssimaMano.unref?.();
 }
 
 /**
@@ -389,6 +461,7 @@ function eseguiTurnoBanco(stanza) {
     }
 
     stanza.faseTavolo = FASE_TAVOLO.FINE_MANO;
+    avviaTimerProssimaMano(stanza, true);
 }
 
 /**
@@ -511,6 +584,7 @@ function avviaMano(stanza) {
     if (!puoIniziare) return;
 
     // Reset dello stato di mano (il sabot stanza.deck resta invariato!)
+    annullaTimerStanza(stanza);
     stanza.avvisoTavolo = null;
     stanza.dealerHand = [];
     for (const giocatore of stanza.giocatori) {
@@ -545,6 +619,7 @@ function avviaManoTestDoppia(stanza, socketId) {
         stanza.faseTavolo === FASE_TAVOLO.FINE_MANO;
     if (!puoIniziare) return;
 
+    annullaTimerStanza(stanza);
     stanza.dealerHand = [];
     for (const giocatore of stanza.giocatori) {
         giocatore.mani = [creaManoVuota(STATO_GIOCO.IN_CORSO)];
@@ -647,6 +722,11 @@ function aggiungiGiocatore(socket) {
     socketAStanza.set(socket.id, stanza.id);
     socket.join(stanza.id);
 
+    // Se la stanza è in attesa e non ha ancora un countdown attivo, avvia il timer da 60 s
+    if (stanza.faseTavolo === FASE_TAVOLO.ATTESA_GIOCATORI && !stanza.prossimaManoAlle) {
+        avviaTimerProssimaMano(stanza, false);
+    }
+
     console.log(
         `Giocatore ${socket.id} assegnato a ${stanza.id} (Posto ${posto}, ${stanza.giocatori.length}/${MAX_GIOCATORI})`
     );
@@ -673,8 +753,9 @@ function rimuoviGiocatore(socketId) {
     stanza.giocatori.splice(indiceRimosso, 1);
     console.log(`Giocatore ${socketId} uscito da ${stanza.id} (${stanza.giocatori.length}/${MAX_GIOCATORI})`);
 
-    // Pulizia della memoria: eliminiamo la stanza se non ci sono più giocatori connessi
+    // Pulizia della memoria: eliminiamo la stanza e i suoi timer se non ci sono più giocatori connessi
     if (stanza.giocatori.length === 0) {
+        annullaTimerStanza(stanza);
         stanze.delete(stanza.id);
         console.log(`Stanza ${stanza.id} eliminata perché vuota.`);
         return;
@@ -971,5 +1052,7 @@ io.on("connection", (socket) => {
 
 // 8. AVVIO IN ASCOLTO SULLA PORTA (raggiungibile dalla LAN tramite il proxy Vite su /socket.io)
 httpServer.listen(port, () => {
-    console.log(`Server in ascolto su http://localhost:${port}`);
+    const indirizzo = httpServer.address();
+    const portaEffettiva = typeof indirizzo === "object" && indirizzo ? indirizzo.port : port;
+    console.log(`Server in ascolto su http://localhost:${portaEffettiva}`);
 });

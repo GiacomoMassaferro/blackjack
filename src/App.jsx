@@ -36,6 +36,8 @@ function App() {
   const [totaleCarteSabot, setTotaleCarteSabot] = useState(312);
   const [mazziInGioco, setMazziInGioco] = useState(6);
   const [avvisoTavolo, setAvvisoTavolo] = useState(null);
+  const [prossimaManoAlle, setProssimaManoAlle] = useState(null);
+  const [secondiProssimaMano, setSecondiProssimaMano] = useState(0);
   // Flag di abilitazione degli eventi test dal server: default false (fail-closed)
   const [testEventsAbilitati, setTestEventsAbilitati] = useState(false);
   const [nickname, setNickname] = useState(() => {
@@ -88,6 +90,7 @@ function App() {
       setTotaleCarteSabot(dati.totaleCarteSabot);
       setMazziInGioco(dati.mazziInGioco);
       setAvvisoTavolo(dati.avvisoTavolo);
+      setProssimaManoAlle(dati.prossimaManoAlle ?? null);
       setTestEventsAbilitati(Boolean(dati.testEventsAbilitati));
     }
 
@@ -110,6 +113,23 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!prossimaManoAlle) {
+      return undefined;
+    }
+
+    /**
+     * Aggiorna i secondi residui prima dell'avvio automatico della prossima mano.
+     */
+    function aggiornaCountdown() {
+      const rimanenti = Math.max(0, Math.ceil((prossimaManoAlle - Date.now()) / 1000));
+      setSecondiProssimaMano(rimanenti);
+    }
+
+    aggiornaCountdown();
+    const intervallo = setInterval(aggiornaCountdown, 250);
+    return () => clearInterval(intervallo);
+  }, [prossimaManoAlle]);
   /**
    * Invia al server la richiesta di pescare una carta per la mano attiva.
    */
@@ -152,13 +172,6 @@ function App() {
       // La persistenza è opzionale: il nome viene comunque inviato al server
     }
     socket.emit('giocatore:impostaNome', valore);
-  }
-
-  /**
-   * Invia al server la richiesta di distribuire una nuova mano per tutta la stanza.
-   */
-  function nuovaPartita() {
-    socket.emit('partita:inizia');
   }
 
   /**
@@ -293,7 +306,10 @@ function App() {
             {dealerHand.length > 0 ? (
               VisualizzaMano(dealerHand, nascondiCartaBanco)
             ) : (
-              <p className="table-hint">In attesa della distribuzione delle carte...</p>
+              <div className="dealer-countdown" role="timer" aria-live="polite">
+                <span className="countdown-label">Prossima mano tra</span>
+                <strong className="countdown-value">{secondiProssimaMano}s</strong>
+              </div>
             )}
           </div>
         </section>
@@ -320,8 +336,8 @@ function App() {
         {faseTavolo === FASE_TAVOLO.ATTESA_GIOCATORI && (
           <div className="outcome-banner waiting-banner">
             <h2>
-              Tavolo pronto ({giocatori.length}/{maxGiocatori} giocatori) — Premi &quot;Distribuisci
-              Carte&quot; per iniziare
+              Tavolo pronto ({giocatori.length}/{maxGiocatori} giocatori) — La partita inizierà allo
+              scadere del timer
             </h2>
           </div>
         )}
@@ -441,12 +457,6 @@ function App() {
               title="Avvia una mano con coppia forzata dal sabot o prepara la prossima carta uguale per incatenare più Split"
             >
               {isMioTurno ? "Test: Prepara Doppia" : "Test Doppia"}
-            </button>
-          )}
-
-          {puoAvviareMano && (
-            <button className="action-btn replay-btn" onClick={nuovaPartita}>
-              {faseTavolo === FASE_TAVOLO.ATTESA_GIOCATORI ? "Distribuisci Carte" : "Nuova Mano"}
             </button>
           )}
         </footer>

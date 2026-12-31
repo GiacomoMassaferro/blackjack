@@ -271,6 +271,34 @@
   align-self: center;
 }
 
+/* Timer nuova mano mostrato al posto della mano del banco */
+.dealer-countdown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 180px;
+  padding: 12px 24px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px solid rgba(255, 215, 0, 0.6);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.countdown-label {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #cfd8dc;
+}
+
+.countdown-value {
+  font-size: 2rem;
+  color: #ffd700;
+  line-height: 1.1;
+}
+
 /* Griglia Multi-Postazione Giocatori (fino a 4 sedie per stanza) */
 .players-grid {
   display: grid;

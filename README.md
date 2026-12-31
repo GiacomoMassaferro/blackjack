@@ -62,6 +62,7 @@ pnpm dev
 | `pnpm dev -- --test-events` | Come `pnpm dev`, ma abilita gli eventi test solo in locale (`ENABLE_TEST_EVENTS=true` sul server, pulsante Test visibile) |
 | `pnpm dev:server` | Avvia solo il server Socket.io su `http://localhost:3001` |
 | `pnpm dev:client` | Avvia solo il client Vite su `http://localhost:5173` |
+| `pnpm test` | Esegue la suite di test unitari e di integrazione Socket.io (`tests/`) |
 | `pnpm lint` | Controllo statico del client con `oxlint` |
 | `pnpm build` | Build di produzione del client in `dist/` |
 | `pnpm preview` | Anteprima della build di produzione |

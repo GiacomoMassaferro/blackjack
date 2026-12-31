@@ -1,8 +1,8 @@
 # Piano d'Azione & Checklist — Blackjack Multiplayer (Socket.io)
 
-> **Stato:** `0.4.0` completata, committata e pushata (`94e53b6` su `origin/test-multiplayer`). **Nell'albero di lavoro (non ancora committato): Punti 1, 2, 3 e 5 completati** (`README.md` riscritto con 3 screenshot reali verificati e `fine-mano.png` rigenerato correttamente; versione allineata a `0.4.0`), più tre fix difensivi emersi dalla revisione del codice. Il **Punto 2** è stato implementato secondo l'**Opzione A consigliata** (guard su `ENABLE_TEST_EVENTS === "true"` + flag `testEventsAbilitati` in `tavolo:aggiornato` + flag `--test-events` in `scripts/dev.mjs`; nessuna patch `.patch` mai fornita). **Metodo di lavoro obbligatorio (deciso dall'utente): un punto alla volta, chiudere e verificare il punto prima di iniziare il successivo**, aggiornando checklist e changelog a ogni chiusura. Prossimo punto in serie: **Punto 4** (test versionati in repo con `node:test` e script `test`).  
+> **Stato:** Punti 1, 2, 3 e 5 **committati e pushati** (`ea5c3e8` su `origin/test-multiplayer`). **Nell'albero di lavoro (non ancora committato): Punto 4 completato** (suite `tests/` con `node:test`, porta effimera `PORT=0`, script `pnpm test` funzionante in root e `server/` — 3 run consecutive 14/14 passate). **Metodo di lavoro obbligatorio (deciso dall'utente): un punto alla volta, chiudere e verificare il punto prima di iniziare il successivo**, aggiornando checklist e changelog a ogni chiusura. Prossimo punto in serie: **Punto 6** (riconnessione trasparente con `sessionId` + grace period e timer di turno anti-AFK).  
 > **Versione attuale:** `0.4.0` (`package.json` root e `server/package.json` allineati al piano)  
-> **Branch:** `test-multiplayer` (sincronizzato con `origin/test-multiplayer` al commit `94e53b6`) — target merge: `main`  
+> **Branch:** `test-multiplayer` (sincronizzato con `origin/test-multiplayer` al commit `ea5c3e8`) — target merge: `main`  
 > **Obiettivo:** Portare il Blackjack multiplayer Socket.io (stanze da 4, sabot da 6 mazzi, Split/Double) prima a uno stato sicuro e mergiabile su `main`, poi a stabilità dei test, riconnessione/timer, deploy online, stanze private e rifiniture di regole/UX, tracciando tutto nelle checklist sottostanti.
 
 ---
@@ -131,15 +131,15 @@
 ### Fase 8 — Subito dopo il merge (Priorità 4–6)
 
 #### Punto 4 — Test committati nella repo e script `test` funzionante
-- [ ] Creare cartella test versionata (es. `tests/` alla root, oppure `server/test/`) con file `.test.mjs` basati su **`node:test` + `node:assert/strict`** (runner built-in di Node, nessuna nuova dipendenza obbligatoria; `socket.io-client` è già in `dependencies` root per i client di integrazione).
-- [ ] Salvare i test di integrazione Socket.io oggi usa-e-getta e quelli delle regole critiche:
-  - [ ] Multi-stanza: 9 client distribuiti `4+4+1`, `MAX_GIOCATORI = 4`, riutilizzo posto libero più basso, riutilizzo numero stanza più basso libero (`trovaNumeroStanzaLibero`), eliminazione stanza vuota, ingresso a metà mano su posto inferiore con `ATTESA_PROSSIMA_MANO` e `indiceTurno` preservato.
-  - [ ] Anti-cheat: `deck` assente dal payload, prima carta banco `🂠` / punteggio `"?"` fino a fine mano, azioni fuori turno o da socket non seduto ignorate, `partita:inizia` ignorato durante `IN_GIOCO`, disconnessione prima/durante il turno non blocca la stanza.
-  - [ ] Esiti e regole: tutti i verdetti (`VITTORIA`, `SCONFITTA`, `PAREGGIO`, `PLAYER_SBALLATO`, `BLACKJACK`, `DEALER_SBALLATO`), Double (`2×` 1 carta, DAS), Split (stesso rango, 2ª carta differita, re-split), **auto-stand a 21** (punto 1) e **blocco eventi test di default / funzionamento solo con `ENABLE_TEST_EVENTS=true`** (punto 2).
-  - [ ] Test unitari utility (`nuovoMazzo`, `calcolaPunteggio`, `statiGioco`, `regoleMano`) committati.
-- [ ] Isolamento server per i test: avviare un'istanza server per suite (o per file) in ascolto su **porta effimera `0`** (o `PORT` dedicata) senza collisioni con un eventuale `pnpm dev` già in esecuzione, disconnettere tutti i socket client e chiudere `io`/`httpServer` in `after()`/`t.after()` così che il processo termini da solo. Per farlo senza duplicare codice, consentire l'avvio del server come modulo/esportazione di una factory `avviaServer({ port, ... })` (senza side-effect di `listen` quando importato dai test) oppure avviare `server/server.js` come child process con `env` dedicato e chiuderlo a fine test.
-- [ ] Aggiungere in `package.json` root lo script `"test": "node --test tests/"` (o glob esplicito compatibile con la versione di Node in uso, es. `node --test tests/*.test.mjs`) e correggere `server/package.json` `"test"` (oggi stampa `Error: no test specified` ed esce con 1) facendolo delegare ai test reali o rimuovendo il placeholder rotto.
-- [ ] Verifica: `pnpm test` (e `npm test`) passa almeno 3 volte consecutive senza hang, porte occupate o test dipendenti dall'ordine; i test non lasciano processi Node orfani.
+- [x] Creata cartella test versionata `tests/` alla root con file `.test.mjs` basati su **`node:test` + `node:assert/strict`** (nessuna nuova dipendenza; `socket.io-client` già in `dependencies`):
+  - [x] `tests/helpers/serverTest.mjs`: avvio isolato di `server/server.js` su **porta effimera (`PORT=0`)** + cleanup deterministico dei socket e del processo server.
+  - [x] `tests/helpers/preloadRandom.cjs`: PRNG deterministico (`mulberry32`, seed `TEST_SEED=8041`) per i test deterministici senza toccare il codice di produzione.
+  - [x] `tests/utility.test.mjs`: test unitari completi su `nuovoMazzo`, `calcolaPunteggio`, `statiGioco`, `regoleMano` (`creaManoVuota`, `puoFareSplit` solo stesso rango, `puoFareDouble`, `puoFareStai`, `puoFareChiama`).
+  - [x] `tests/multiplayer.test.mjs`: multi-stanza `4+4+1` (9 client), riutilizzo posto `#2` e numero stanza `#1`, eliminazione stanza vuota, ingresso metà mano con `ATTESA_PROSSIMA_MANO` e `indiceTurno` preservato, nickname (`trim`, max 20, fallback), anti-cheat (`deck` nascosto, carta banco coperta, mosse fuori turno ignorate, `partita:inizia` ignorato in `IN_GIOCO`), disconnessione senza stallo, sabot persistente + rimescolamento a `0`, tutti i 6 esiti e **blocco eventi test di default**.
+  - [x] `tests/regole.test.mjs`: con `ENABLE_TEST_EVENTS=true`, Split con 2ª carta differita, re-split (`1 → 2 → 3 → 4`), DAS, blocco Double su 3 carte, assenza assicurazione e **auto-stand a 21** deterministico (seed `8041`).
+- [x] Isolamento server per i test: `server/server.js` legge ora `process.env.PORT` (default `3001`) e stampa la porta effettivamente assegnata da `httpServer.address()`, permettendo `PORT=0` senza collisioni con `pnpm dev`.
+- [x] Aggiunti gli script `"test": "node --test tests/*.test.mjs"` in `package.json` root e `"test": "node --test ../tests/*.test.mjs"` in `server/package.json` (rimosso il placeholder rotto).
+- [x] Verifica: `node --test tests/*.test.mjs` passato **3 volte consecutive** (14/14 test, 6 suite, ~3,5 s per run, 0 hang, 0 processi orfani); `oxlint` (0/0 su 15 file) e `vite build` OK.
 
 #### Punto 5 — Assicurazione: rimozione completata (Opzione A scelta dall'utente)
 > L'utente ha scelto **"punto 5 rimuovi"** il 2026-12-28. Rimozione applicata nell'albero di lavoro (**non ancora committata**). L'assicurazione vera tornerà solo insieme a puntate/saldo (task in Fase 11).
@@ -233,6 +233,7 @@
 
 ### Fase 11 — Backlog futuro (fuori dalle 10 priorità concordate)
 - [ ] Sistema completo puntate, saldo fiche iniziale e pagamento vincite (`3:2` Blackjack naturale, `2×` Double, push `1:1`, puntata aggiuntiva per Split che impegnano saldo) — prerequisito per la reintroduzione dell'assicurazione vera (rimossa al punto 5).
+  - [ ] **Rimuovere (o proteggere dietro `ENABLE_TEST_EVENTS=true`) l'evento server fisso `partita:inizia`**, oggi mantenuto attivo solo per consentire alla suite `tests/` di avviare le mani senza attendere il timer automatico di 60 s.
 - [ ] **Assicurazione vera da casinò (solo dopo il sistema puntate/saldo, mai prima):**
   - Nuova fase tavolo dedicata `ASSICURAZIONE` (prima dei turni giocatore) quando `dealerHand[1]` (upcard) è un Asso e almeno un giocatore ha puntata eleggibile: **offerta simultanea a tutti i giocatori eleggibili** (non a turno) con risposta esplicita `giocatore:assicurazione` con `{ accetta: boolean }` (o ack/evento equivalente documentato).
   - Costo = **metà della puntata** addebitato subito dal saldo (rifiuto se saldo insufficiente); timer breve (es. `ASSICURAZIONE_TIMEOUT_MS = 15000`) integrato col timer del punto 6, con risposta predefinita **rifiuta** allo scadere per evitare stalli.
@@ -289,7 +290,7 @@
 
 | Evento | Direzione | Descrizione |
 | :--- | :--- | :--- |
-| `tavolo:aggiornato` | Server → Stanza | Stato completo filtrato (`stanzaId`, `numeroStanza`, `maxGiocatori`, `giocatori` con `mani[]`, `puoChiama`, `puoStai`, `puoSplit`, `puoDouble`, `attendeCartaDopoSplit`, `carteBanco`, `punteggioBanco`, `indiceTurno`, `faseTavolo`, `numeroCarteMazzo`, `totaleCarteSabot`, `mazziInGioco`, `avvisoTavolo`, `testEventsAbilitati`). |
+| `tavolo:aggiornato` | Server → Stanza | Stato completo filtrato (`stanzaId`, `numeroStanza`, `maxGiocatori`, `giocatori` con `mani[]`, `puoChiama`, `puoStai`, `puoSplit`, `puoDouble`, `attendeCartaDopoSplit`, `carteBanco`, `punteggioBanco`, `indiceTurno`, `faseTavolo`, `numeroCarteMazzo`, `totaleCarteSabot`, `mazziInGioco`, `avvisoTavolo`, `prossimaManoAlle`, `testEventsAbilitati`). |
 | `partita:inizia` | Client → Server | Avvia una nuova mano se la stanza è in `ATTESA_GIOCATORI` o `FINE_MANO` e c'è almeno 1 giocatore. Non azzera il sabot. |
 | `giocatore:chiama` | Client → Server | Pesca 1 carta per la mano attiva del giocatore di turno (rifiutato se `!puoFareChiama`); a `21` auto-`STAI`, oltre `21` → `PLAYER_SBALLATO`, poi avanza (`avanzaManoOTurno`). *(Punto 1.)* |
 | `giocatore:sta` | Client → Server | Chiude la mano attiva con `STAI` (richiede almeno 2 carte) e avanza alla mano/turno successivo. |
@@ -324,6 +325,22 @@
 ---
 
 ## 4. Changelog
+
+### [Non rilasciato — Rimozione pulsante "Nuova Mano", timer 60s e pulizia carte dopo 10s] - 2026-12-28
+- **`server/server.js`:** aggiunte costanti `DURATA_MOSTRA_CARTE_FINE_MANO_MS = 10000` e `DURATA_TIMER_NUOVA_MANO_MS = 60000`, campo `prossimaManoAlle` in `tavolo:aggiornato`, e helper `annullaTimerStanza()`, `pulisciCarteTavolo()`, `avviaTimerProssimaMano()`.
+  - All'ingresso del primo giocatore in stanza vuota parte il countdown automatico di 60 s.
+  - A `FINE_MANO` le carte restano visibili 10 s, poi vengono ripulite (`ATTESA_GIOCATORI`, `dealerHand = []`) così il timer compare al posto della mano del banco; allo scadere dei 60 s la mano parte automaticamente.
+  - Timer sempre annullati in `avviaMano`, `avviaManoTestDoppia` e `rimuoviGiocatore` (stanza vuota).
+- **`src/App.jsx` e `src/App.css`:** rimosso il pulsante `Nuova Mano` / `Distribuisci Carte` (e la funzione `nuovaPartita` inutilizzata); aggiunto countdown sincronizzato (`prossimaManoAlle`) visualizzato al posto della mano del banco (`.dealer-countdown`).
+- **Criticità nota:** l'evento server `partita:inizia` è stato mantenuto attivo per permettere ai test di integrazione (`tests/`) di avviare le mani senza attendere 60 s; in futuro (insieme al sistema puntate) andrà rimosso o protetto dietro `ENABLE_TEST_EVENTS`.
+- **Verifiche:** `node --check server/server.js`, `oxlint` (0/0), `vite build` e `node --test tests/*.test.mjs` (14/14 passati). Modifiche lasciate **non committate**.
+
+### [Non rilasciato — Punto 4 completato: suite di test versionata in `tests/`] - 2026-12-28
+- **Commit e push su GitHub (`ea5c3e8`):** pubblicati su `origin/test-multiplayer` i Punti 1, 2, 3 e 5 (inclusi `README.md`, 3 screenshot verificati in `docs/screenshots/`, rimozione intenzionale di `GEMINI.md` e `suggerimenti/multiplayer/`).
+- **Supporto porta effimera (`server/server.js`):** lettura di `process.env.PORT` (default `3001`) e log della porta effettiva assegnata dal sistema operativo, così i test possono avviare istanze isolate con `PORT=0` senza interferire con `pnpm dev`.
+- **Nuova suite `tests/` (`node:test` + `node:assert/strict`):** creati `tests/helpers/serverTest.mjs`, `tests/helpers/preloadRandom.cjs`, `tests/utility.test.mjs`, `tests/multiplayer.test.mjs` e `tests/regole.test.mjs` (tutte le funzioni commentate in italiano).
+- **Script `test`:** aggiunto `"test": "node --test tests/*.test.mjs"` in `package.json` root e aggiornato `server/package.json` per delegare a `../tests/*.test.mjs` (rimosso il placeholder rotto). Aggiornato `README.md` con il comando `pnpm test`.
+- **Verifiche:** `node --check` su `server/server.js` e helper, `oxlint` (0/0 su 15 file), `vite build` OK; **3 run consecutive** di `node --test tests/*.test.mjs` superate (**14/14 test passati**, 6 suite, ~3,5 s per run, 0 processi orfani). Modifiche lasciate **non committate**. **Prossimo punto:** Punto 6 (riconnessione con `sessionId` + grace period e timer di turno anti-AFK).
 
 ### [Non rilasciato — Punto 3 completato: screenshot verificati e integrati nel README] - 2026-12-28
 - **Ispezionati i 3 screenshot** in `docs/screenshots/`: `tavolo-iniziale.png` e `partita-in-corso-split.png` validi; **`fine-mano.png` risultava errato** (catturato durante il turno di `Giocatore 4`, con prima carta banco ancora coperta e punteggio `?`).
