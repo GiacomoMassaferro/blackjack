@@ -16,6 +16,8 @@ const NUMERO_MAZZI = 6;                          // Numero di mazzi nel sabot co
 const TOTALE_CARTE_SABOT = NUMERO_MAZZI * 52;    // 312 carte totali per sabot
 const DURATA_MOSTRA_CARTE_FINE_MANO_MS = 10000;  // Le carte restano visibili 10 s dopo la fine della mano
 const DURATA_TIMER_NUOVA_MANO_MS = 60000;        // Countdown automatico di 60 s per l'inizio della nuova mano
+const TURNO_TIMEOUT_MS = 10000;                  // 10 s per ogni click/azione del giocatore di turno
+const TEMPO_RICONNESSIONE_MS = Number(process.env.TEMPO_RICONNESSIONE_MS) || 30000; // 30 s di grazia per rientrare dopo disconnessione
 // Solo il valore stringa esatto "true" abilita gli eventi test/cheat (punto 2: spenti di default)
 const TEST_EVENTS_ABILITATI = process.env.ENABLE_TEST_EVENTS === "true";
 
@@ -83,7 +85,9 @@ function creaStanza() {
         avvisoTavolo: null,
         prossimaManoAlle: null,
         timerPuliziaTavolo: null,
-        timerProssimaMano: null
+        timerProssimaMano: null,
+        turnoScadeAlle: null,
+        timerTurno: null
     };
 
     stanze.set(id, nuovaStanza);
@@ -227,6 +231,7 @@ function serializzaGiocatore(giocatore, isGiocatoreDiTurno) {
         id: giocatore.id,
         posto: giocatore.posto,
         nome: giocatore.nome,
+        connesso: giocatore.connesso !== false,
         indiceManoAttiva: giocatore.indiceManoAttiva,
         mani: maniVisibili,
         // Campi di comodo/retrocompatibilità riferiti alla mano attiva (o alla prima mano)
@@ -285,12 +290,67 @@ function costruisciStatoTavolo(stanza) {
         mazziInGioco: stanza.mazziInGioco,
         avvisoTavolo: stanza.avvisoTavolo,
         prossimaManoAlle: stanza.prossimaManoAlle,
+        prossimaManoDurataMs: DURATA_TIMER_NUOVA_MANO_MS,
+        turnoScadeAlle: stanza.turnoScadeAlle,
+        turnoDurataMs: TURNO_TIMEOUT_MS,
         testEventsAbilitati: TEST_EVENTS_ABILITATI
     };
 }
 
+function annullaTimerTurno(stanza) {
+    if (stanza.timerTurno) {
+        clearTimeout(stanza.timerTurno);
+        stanza.timerTurno = null;
+    }
+    stanza.turnoScadeAlle = null;
+}
+
 /**
- * Annulla eventuali timer attivi di pulizia tavolo o avvio automatico della nuova mano.
+ * Avvia o resetta il timer di turno da 10 secondi per il giocatore attualmente di turno.
+ * Allo scadere forza in automatico "Stai" sulla mano attiva e avanza il turno.
+ *
+ * @param {object} stanza - Stanza in gioco.
+ */
+function avviaTimerTurno(stanza) {
+    annullaTimerTurno(stanza);
+    if (stanza.faseTavolo !== FASE_TAVOLO.IN_GIOCO) return;
+
+    const giocatoreAttivo = stanza.giocatori[stanza.indiceTurno];
+    if (!giocatoreAttivo) return;
+    const manoAttiva = giocatoreAttivo.mani[giocatoreAttivo.indiceManoAttiva];
+    if (!manoAttiva || manoAttiva.stato !== STATO_GIOCO.IN_CORSO) return;
+
+    stanza.turnoScadeAlle = Date.now() + TURNO_TIMEOUT_MS;
+    stanza.timerTurno = setTimeout(() => {
+        stanza.timerTurno = null;
+        stanza.turnoScadeAlle = null;
+        if (stanza.faseTavolo !== FASE_TAVOLO.IN_GIOCO) return;
+
+        const g = stanza.giocatori[stanza.indiceTurno];
+        if (!g) return;
+        const m = g.mani[g.indiceManoAttiva];
+        if (!m || m.stato !== STATO_GIOCO.IN_CORSO) return;
+
+        // Caso difensivo post-split: se ha 1 sola carta completa la mano prima di chiuderla
+        if (m.carte.length === 1) {
+            m.carte.push(pescaCarta(stanza));
+            m.punteggio = calcolaPunteggio(m.carte);
+            m.stato = m.punteggio > 21 ? STATO_GIOCO.PLAYER_SBALLATO : STATO_GIOCO.STAI;
+        } else {
+            m.stato = STATO_GIOCO.STAI;
+        }
+
+        avanzaManoOTurno(stanza);
+        if (stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO) {
+            avviaTimerTurno(stanza);
+        }
+        inviaStatoTavolo(stanza);
+    }, TURNO_TIMEOUT_MS);
+    stanza.timerTurno.unref?.();
+}
+
+/**
+ * Annulla eventuali timer attivi di pulizia tavolo, avvio nuova mano e turno.
  *
  * @param {object} stanza - Stanza di cui ripulire i timer.
  */
@@ -304,6 +364,7 @@ function annullaTimerStanza(stanza) {
         stanza.timerProssimaMano = null;
     }
     stanza.prossimaManoAlle = null;
+    annullaTimerTurno(stanza);
 }
 
 /**
@@ -405,6 +466,7 @@ function trovaProssimoGiocatoreAttivo(stanza, indicePartenza) {
  * @param {object} stanza - Stanza di cui concludere la mano.
  */
 function eseguiTurnoBanco(stanza) {
+    annullaTimerTurno(stanza);
     stanza.faseTavolo = FASE_TAVOLO.TURNO_BANCO;
     stanza.indiceTurno = -1;
     for (const giocatore of stanza.giocatori) {
@@ -561,6 +623,7 @@ function finalizzaAvvioMano(stanza) {
         const primoGiocatore = stanza.giocatori[primoIndiceAttivo];
         primoGiocatore.indiceManoAttiva = trovaProssimaManoAttiva(primoGiocatore, 0);
         stanza.faseTavolo = FASE_TAVOLO.IN_GIOCO;
+        avviaTimerTurno(stanza);
     } else {
         // Se tutti i giocatori hanno fatto Blackjack naturale, svela subito il banco e chiude la mano
         eseguiTurnoBanco(stanza);
@@ -584,18 +647,33 @@ function avviaMano(stanza) {
     if (!puoIniziare) return;
 
     // Reset dello stato di mano (il sabot stanza.deck resta invariato!)
+    // I giocatori disconnessi durante l'attesa saltano automaticamente questa mano.
     annullaTimerStanza(stanza);
     stanza.avvisoTavolo = null;
     stanza.dealerHand = [];
+    let almenoUnConnesso = false;
     for (const giocatore of stanza.giocatori) {
-        giocatore.mani = [creaManoVuota(STATO_GIOCO.IN_CORSO)];
-        giocatore.indiceManoAttiva = 0;
+        if (giocatore.connesso === false) {
+            giocatore.mani = [creaManoVuota(STATO_GIOCO.ATTESA_PROSSIMA_MANO)];
+            giocatore.indiceManoAttiva = -1;
+        } else {
+            giocatore.mani = [creaManoVuota(STATO_GIOCO.IN_CORSO)];
+            giocatore.indiceManoAttiva = 0;
+            almenoUnConnesso = true;
+        }
     }
 
-    // Distribuzione iniziale in due giri (stile casinò reale)
+    if (!almenoUnConnesso) {
+        inviaStatoTavolo(stanza);
+        return;
+    }
+
+    // Distribuzione iniziale in due giri (stile casinò reale) solo ai giocatori connessi
     for (let giro = 0; giro < 2; giro++) {
         for (const giocatore of stanza.giocatori) {
-            giocatore.mani[0].carte.push(pescaCarta(stanza));
+            if (giocatore.connesso !== false) {
+                giocatore.mani[0].carte.push(pescaCarta(stanza));
+            }
         }
         stanza.dealerHand.push(pescaCarta(stanza));
     }
@@ -696,11 +774,39 @@ function gestisciImpostaNome(socketId, nomeRichiesto) {
  * @param {import("socket.io").Socket} socket - Connessione Socket.io del giocatore.
  */
 function aggiungiGiocatore(socket) {
+    const rawSessionId = socket.handshake?.auth?.sessionId;
+    const sessionId =
+        typeof rawSessionId === "string" && rawSessionId.trim().length > 0
+            ? rawSessionId.trim().slice(0, 64)
+            : socket.id;
+
+    // Riconnessione: se lo stesso sessionId è già seduto (entro i 30 s di grazia), riassocia la postazione
+    for (const stanza of stanze.values()) {
+        const esistente = stanza.giocatori.find((g) => g.sessionId === sessionId);
+        if (esistente) {
+            if (esistente.timerDisconnessione) {
+                clearTimeout(esistente.timerDisconnessione);
+                esistente.timerDisconnessione = null;
+            }
+            socketAStanza.delete(esistente.id);
+            esistente.id = socket.id;
+            esistente.connesso = true;
+            socketAStanza.set(socket.id, stanza.id);
+            socket.join(stanza.id);
+            console.log(`Giocatore ${esistente.nome} riconnesso a ${stanza.id} (Posto ${esistente.posto})`);
+            inviaStatoTavolo(stanza);
+            return;
+        }
+    }
+
     const stanza = trovaOCreaStanzaDisponibile();
     const posto = assegnaPostoLibero(stanza);
 
     const nuovoGiocatore = {
         id: socket.id,
+        sessionId,
+        connesso: true,
+        timerDisconnessione: null,
         posto,
         nome: `Giocatore ${posto}`,
         indiceManoAttiva: -1,
@@ -739,21 +845,21 @@ function aggiungiGiocatore(socket) {
  *
  * @param {string} socketId - Identificativo del socket disconnesso.
  */
-function rimuoviGiocatore(socketId) {
-    const stanzaId = socketAStanza.get(socketId);
-    if (!stanzaId) return;
-
-    socketAStanza.delete(socketId);
-    const stanza = stanze.get(stanzaId);
-    if (!stanza) return;
-
-    const indiceRimosso = stanza.giocatori.findIndex((giocatore) => giocatore.id === socketId);
+function rimuoviGiocatoreDefinitivo(stanza, giocatoreId) {
+    const indiceRimosso = stanza.giocatori.findIndex((giocatore) => giocatore.id === giocatoreId);
     if (indiceRimosso === -1) return;
 
-    stanza.giocatori.splice(indiceRimosso, 1);
-    console.log(`Giocatore ${socketId} uscito da ${stanza.id} (${stanza.giocatori.length}/${MAX_GIOCATORI})`);
+    const rimosso = stanza.giocatori[indiceRimosso];
+    if (rimosso.timerDisconnessione) {
+        clearTimeout(rimosso.timerDisconnessione);
+        rimosso.timerDisconnessione = null;
+    }
 
-    // Pulizia della memoria: eliminiamo la stanza e i suoi timer se non ci sono più giocatori connessi
+    socketAStanza.delete(giocatoreId);
+    stanza.giocatori.splice(indiceRimosso, 1);
+    console.log(`Giocatore ${giocatoreId} uscito da ${stanza.id} (${stanza.giocatori.length}/${MAX_GIOCATORI})`);
+
+    // Pulizia della memoria: eliminiamo la stanza e i suoi timer se non ci sono più giocatori
     if (stanza.giocatori.length === 0) {
         annullaTimerStanza(stanza);
         stanze.delete(stanza.id);
@@ -776,11 +882,47 @@ function rimuoviGiocatore(socketId) {
                 if (prossimoGiocatore.mani[prossimoGiocatore.indiceManoAttiva].stato !== STATO_GIOCO.IN_CORSO) {
                     avanzaManoOTurno(stanza);
                 }
+                if (stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO) {
+                    avviaTimerTurno(stanza);
+                }
             } else {
                 eseguiTurnoBanco(stanza);
             }
         }
     }
+
+    inviaStatoTavolo(stanza);
+}
+
+/**
+ * Avvia il periodo di grazia di 30 secondi alla disconnessione di un giocatore:
+ * se non si riconnette con lo stesso `sessionId` entro il limite, viene rimosso definitivamente.
+ *
+ * @param {string} socketId - Identificativo del socket disconnesso.
+ */
+function rimuoviGiocatore(socketId) {
+    const stanzaId = socketAStanza.get(socketId);
+    if (!stanzaId) return;
+
+    socketAStanza.delete(socketId);
+    const stanza = stanze.get(stanzaId);
+    if (!stanza) return;
+
+    const giocatore = stanza.giocatori.find((g) => g.id === socketId);
+    if (!giocatore) return;
+
+    giocatore.connesso = false;
+    if (giocatore.timerDisconnessione) {
+        clearTimeout(giocatore.timerDisconnessione);
+    }
+
+    giocatore.timerDisconnessione = setTimeout(() => {
+        giocatore.timerDisconnessione = null;
+        if (!giocatore.connesso) {
+            rimuoviGiocatoreDefinitivo(stanza, giocatore.id);
+        }
+    }, TEMPO_RICONNESSIONE_MS);
+    giocatore.timerDisconnessione.unref?.();
 
     inviaStatoTavolo(stanza);
 }
@@ -830,10 +972,14 @@ function gestisciChiamaCarta(socketId) {
     } else if (mano.punteggio === 21) {
         mano.stato = STATO_GIOCO.STAI;
     } else {
+        avviaTimerTurno(stanza);
         inviaStatoTavolo(stanza);
         return;
     }
     avanzaManoOTurno(stanza);
+    if (stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO) {
+        avviaTimerTurno(stanza);
+    }
 
     inviaStatoTavolo(stanza);
 }
@@ -854,6 +1000,9 @@ function gestisciStai(socketId) {
 
     mano.stato = STATO_GIOCO.STAI;
     avanzaManoOTurno(stanza);
+    if (stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO) {
+        avviaTimerTurno(stanza);
+    }
 
     inviaStatoTavolo(stanza);
 }
@@ -883,6 +1032,9 @@ function gestisciRaddoppia(socketId) {
     }
 
     avanzaManoOTurno(stanza);
+    if (stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO) {
+        avviaTimerTurno(stanza);
+    }
     inviaStatoTavolo(stanza);
 }
 
@@ -947,6 +1099,9 @@ function gestisciSplit(socketId) {
     assicuraSecondaCartaMano(stanza, mano);
     if (mano.stato !== STATO_GIOCO.IN_CORSO) {
         avanzaManoOTurno(stanza);
+    }
+    if (stanza.faseTavolo === FASE_TAVOLO.IN_GIOCO) {
+        avviaTimerTurno(stanza);
     }
     inviaStatoTavolo(stanza);
 }

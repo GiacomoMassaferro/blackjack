@@ -271,32 +271,78 @@
   align-self: center;
 }
 
-/* Timer nuova mano mostrato al posto della mano del banco */
-.dealer-countdown {
+/* Timer circolare con progress bar radiale (60s nuova mano e 10s turno) */
+.circular-timer-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 180px;
-  padding: 12px 24px;
-  border-radius: 16px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 2px solid rgba(255, 215, 0, 0.6);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  gap: 8px;
 }
 
-.countdown-label {
+.circular-timer-ring {
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: background 0.1s linear;
+}
+
+.circular-timer-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(13, 19, 14, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.circular-timer-md .circular-timer-ring {
+  width: 78px;
+  height: 78px;
+}
+
+.circular-timer-md .circular-timer-value {
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.circular-timer-sm .circular-timer-ring {
+  width: 40px;
+  height: 40px;
+  padding: 4px;
+}
+
+.circular-timer-sm .circular-timer-value {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.circular-timer-label {
   font-size: 0.85rem;
   text-transform: uppercase;
   letter-spacing: 1px;
   color: #cfd8dc;
 }
 
-.countdown-value {
-  font-size: 2rem;
-  color: #ffd700;
-  line-height: 1.1;
+.turn-banner-with-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.reconnecting-badge {
+  background: rgba(255, 152, 0, 0.25);
+  border: 1px solid #ffb74d;
+  color: #ffe0b2;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  margin-left: 4px;
 }
 
 /* Griglia Multi-Postazione Giocatori (fino a 4 sedie per stanza) */

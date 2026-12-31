@@ -111,10 +111,11 @@ export function attendiTavolo(socket, predicato = () => true, timeoutMs = 5000) 
  *
  * @param {string} url - URL base del server di test (es. `http://localhost:54321`).
  * @param {import("socket.io-client").Socket[]} registro - Elenco in cui registrare il socket per cleanup automatico.
+ * @param {object} [auth] - Dati di handshake opzionali (es. `{ sessionId }`).
  * @returns {Promise<{socket: import("socket.io-client").Socket, getStato: () => object | null}>} Handle del client connesso.
  */
-export async function connettiClient(url, registro) {
-  const socket = io(url, { forceNew: true, transports: ["websocket"] });
+export async function connettiClient(url, registro, auth = undefined) {
+  const socket = io(url, { forceNew: true, transports: ["websocket"], auth });
   registro.push(socket);
 
   let ultimoStato = null;

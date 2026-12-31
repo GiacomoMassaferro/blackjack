@@ -64,8 +64,8 @@ describe("Multiplayer Socket.io (stanze, anti-cheat, turni, sabot, sicurezza tes
 
   beforeEach(async () => {
     sockets = [];
-    // Server avviato senza ENABLE_TEST_EVENTS per verificare il comportamento di default/produzione
-    server = await avviaServerTest({ env: { ENABLE_TEST_EVENTS: undefined } });
+    // Server avviato senza ENABLE_TEST_EVENTS e con grace period ridotto per verificare rapidamente la rimozione definitiva
+    server = await avviaServerTest({ env: { ENABLE_TEST_EVENTS: undefined, TEMPO_RICONNESSIONE_MS: "120" } });
   });
 
   afterEach(async () => {
@@ -101,9 +101,9 @@ describe("Multiplayer Socket.io (stanze, anti-cheat, turni, sabot, sicurezza tes
     assert.equal(postoNuovo.posto, 2);
     assert.equal(nuovo.getStato().giocatori.map((g) => g.posto).join(","), "1,2,3,4");
 
-    // Svuota tutte le stanze e verifica il riutilizzo di stanza-1
+    // Svuota tutte le stanze, attende la scadenza del grace period e verifica il riutilizzo di stanza-1
     chiudiTuttiSocket(sockets);
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 250));
 
     const fresco = await connettiClient(server.url, sockets);
     assert.equal(fresco.getStato().stanzaId, "stanza-1");

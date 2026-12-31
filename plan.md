@@ -150,19 +150,14 @@
 - [x] Verifica post-rimozione: `node --check server/server.js`, `pnpm lint` (0 errori) e `pnpm build` passati; smoke test Socket.io temporaneo (2 client su porta `3001`, poi eliminato) conferma assenza dei campi assicurazione nel payload, inerzia di `giocatore:assicurazione` / `partita:testAssicurazione` e completamento regolare di una mano fino a `FINE_MANO`.
 
 #### Punto 6 — Riconnessione (refresh non fa perdere posto/mano) e timer di turno anti-AFK
-- [ ] **Sessione persistente lato client:** generare una volta un token univoco (es. `crypto.randomUUID()`) salvato in `localStorage` (`blackjack:sessionId`) e inviarlo nell'handshake Socket.io (`io({ auth: { sessionId, nickname } })` in `src/App.jsx`), invece di identificare il giocatore solo tramite `socket.id`.
-- [ ] **Identità giocatore separata dal socket sul server:** aggiungere `sessionId` stabile a `giocatore` (mantenendo `id`/`socketId` corrente per l'invio diretto e `socketAStanza`), con ricerca per `sessionId` in `aggiungiGiocatore`/riconnessione:
-  - Se `sessionId` già presente in una stanza e il giocatore risulta disconnesso (o rientra): riassociare il nuovo `socket.id`, `socket.join(stanza.id)`, ripristinare il giocatore nella **stessa stanza e stesso posto** con **le sue `mani` e `indiceManoAttiva` intatti** (anche a metà mano), senza creare una seconda postazione né duplicare il giocatore.
-  - Se era il suo turno, mantenere `indiceTurno` sul giocatore riconnesso (aggiornando il riferimento socket per i controlli in `ottieniTurnoValido` e `gestisciImpostaNome`).
-- [ ] **Grace period sul disconnect invece di `rimuoviGiocatore` immediato:** su `disconnect`, marcare `giocatore.connesso = false` e avviare un timer di grazia (es. **45 s**, costante configurabile `TEMPO_RICONNESSIONE_MS`) prima di rimuovere davvero il posto; annullare il timer se il giocatore si riconnette. Mantenere viva la stanza finché contiene giocatori connessi **o** in grace period; rimuovere la stanza solo quando non resta nessuno. Allo scadere del grace period, eseguire l'attuale logica di rimozione/riallineamento `indiceTurno` (`rimuoviGiocatore`).
-  - Durante l'assenza del giocatore di turno, il timer di turno (sotto) continua a garantire che il tavolo non resti bloccato oltre il tempo massimo di mossa.
-- [ ] **Timer di turno lato server (anti-AFK):**
-  - Costanti configurabili (es. `TURNO_TIMEOUT_MS = 30000`) e handle timer per stanza (`turnoTimer`) ripulito in ogni cambio fase/mano, distruzione stanza e disconnessione.
-  - Avvio/reset del timer all'inizio di ogni nuova mano giocata (`avanzaTurno`, `avanzaManoOTurno`, `finalizzaAvvioMano`, dopo `gestisciSplit` quando resta sulla stessa mano, ecc.) e dopo **ogni azione valida** che lascia il turno sullo stesso giocatore.
-  - Esporre `turnoScadeAlle` (timestamp ms) e/o `turnoDurataMs` in `costruisciStatoTavolo` così il client mostra un countdown sincronizzato con il server (niente timer puramente client-side).
-  - **Azione automatica allo scadere:** se la mano attiva ha `IN_CORSO` → applica `Stai` automatico se `puoFareStai(mano)` (e punteggio `<= 21`), altrimenti forza la pesca dell'eventuale carta mancante post-split e chiudi in `STAI` (mai lasciare il tavolo fermo). Incrementare un contatore `turniSaltati` per giocatore: dopo N timeout consecutivi (es. 3) o assenza prolungata, rimuovere/segnare AFK il giocatore secondo regola documentata (evitando stanze zombie).
-- [ ] **UI (`src/App.jsx`, `src/App.css`):** barra/countdown del tempo residuo sul banner turno; badge `"Riconnessione…"` sulle postazioni con `connesso === false` al posto della sparizione immediata; gestione stato socket `io({ auth })` che rilegge il `sessionId` a ogni riconnessione automatica di Socket.io.
-- [ ] **Test (nella suite del punto 4):** refresh/disconnessione e riconnessione con stesso `sessionId` entro il grace period → stesso `posto`, stessa stanza, stesse carte; nuovo `sessionId` → nuovo giocatore con `ATTESA_PROSSIMA_MANO`; scadenza grace period → posto liberato; timeout di turno su AFK → `Stai` automatico e passaggio al giocatore successivo / banco; `clearTimeout` verificato per non lasciare timer attivi a fine test.
+- [x] **Sessione persistente lato client:** generata una volta con `ottieniSessionId()` (`crypto.randomUUID()` con fallback) e salvata in `localStorage` (`blackjack:sessionId`), inviata via `io({ auth: (cb) => cb({ sessionId }) })` in `src/App.jsx`.
+- [x] **Identità giocatore separata dal socket sul server:** campo `sessionId` e `connesso` su `giocatore`; in `aggiungiGiocatore`, se `sessionId` è già presente in una stanza entro i 30 s, riassocia il nuovo `socket.id`, `socket.join(stanza.id)` e ripristina **stessa stanza, stesso posto e stesse mani/carte intatte**.
+- [x] **Grace period di 30 s sul disconnect (`TEMPO_RICONNESSIONE_MS = 30000`):** marca `connesso = false` e avvia il timer di grazia prima di `rimuoviGiocatoreDefinitivo`; annulla il timer alla riconnessione.
+- [x] **Salto mano per disconnessi:** all'avvio di una nuova mano (`avviaMano`), chi ha `connesso === false` salta automaticamente la mano (`ATTESA_PROSSIMA_MANO`, 0 carte).
+- [x] **Timer di turno da 10 s (`TURNO_TIMEOUT_MS = 10000`):** avviato/resettato a ogni click valido sul turno (`gestisciChiamaCarta`, `gestisciStai`, `gestisciRaddoppia`, `gestisciSplit`, `finalizzaAvvioMano`, `rimuoviGiocatoreDefinitivo`). Allo scadere forza `Stai` automatico (completando la 2ª carta se era una mano post-split da 1 carta) e avanza il turno; esposto `turnoScadeAlle` e `turnoDurataMs`.
+- [x] **UI (`src/components/CircularTimer.jsx`, `src/App.jsx`, `src/App.css`):** componente circolare riutilizzabile con progress bar radiale (`conic-gradient`) che vira dal verde al giallo fino al rosso avvicinandosi allo scadere, usato sia per il **timer di turno (10 s)** sia per il **timer tra una partita e l'altra (60 s)**; badge `"Riconnessione…"` sulle postazioni con `connesso === false`.
+- [x] **Test:** aggiunto `tests/riconnessione_timer.test.mjs` (riconnessione con stesso `sessionId`, salto mano per disconnessi, metadati timer `10000`/`60000`).
+- [x] **Test adattati al grace period:** `TEMPO_RICONNESSIONE_MS` configurabile via env (default `30000`) e `tests/multiplayer.test.mjs` aggiornato per attendere la scadenza del periodo di grazia; intera suite `node --test tests/*.test.mjs` (16/16) verde.
 
 ### Fase 9 — Quando vuoi metterlo online (Priorità 7–8)
 
@@ -325,6 +320,14 @@
 ---
 
 ## 4. Changelog
+
+### [Non rilasciato — Punto 6: riconnessione 30s, timer turno 10s e CircularTimer] - 2026-12-31
+- **`server/server.js`:** aggiunti `TURNO_TIMEOUT_MS = 10000` (auto-`STAI` allo scadere, reset a ogni mossa valida) e `TEMPO_RICONNESSIONE_MS = 30000` (grace period su `disconnect` con `sessionId` e `connesso`, ripristino stanza/posto/carte alla riconnessione, skip mano per i disconnessi all'avvio di `avviaMano`). Esposti `prossimaManoDurataMs`, `turnoScadeAlle`, `turnoDurataMs` e `giocatore.connesso` in `tavolo:aggiornato`.
+- **`src/components/CircularTimer.jsx`:** nuovo componente circolare con progress bar radiale (`conic-gradient`) che sfuma da verde a rosso avvicinandosi allo scadere, usato per entrambi i timer (60 s nuova mano al posto del banco, 10 s turno nel banner).
+- **`src/App.jsx` e `src/App.css`:** invio `sessionId` persistente da `localStorage` in `io({ auth })`, badge `"Riconnessione…"`, integrazione `CircularTimer`.
+- **`tests/riconnessione_timer.test.mjs`:** aggiunti test per riconnessione con stesso `sessionId`, salto mano per disconnessi e metadati timer.
+- **`tests/multiplayer.test.mjs`:** aggiornato con `TEMPO_RICONNESSIONE_MS="120"` (env supportata in `server/server.js`, default `30000`) e attesa scadenza grace period.
+- **Verifiche:** `node --check server/server.js`, `oxlint` (0/0 su 16 file), `vite build` e `node --test tests/*.test.mjs` (16/16 passati). Modifiche lasciate **non committate**.
 
 ### [Non rilasciato — Rimozione pulsante "Nuova Mano", timer 60s e pulizia carte dopo 10s] - 2026-12-28
 - **`server/server.js`:** aggiunte costanti `DURATA_MOSTRA_CARTE_FINE_MANO_MS = 10000` e `DURATA_TIMER_NUOVA_MANO_MS = 60000`, campo `prossimaManoAlle` in `tavolo:aggiornato`, e helper `annullaTimerStanza()`, `pulisciCarteTavolo()`, `avviaTimerProssimaMano()`.

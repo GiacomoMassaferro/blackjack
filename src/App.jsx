@@ -2,7 +2,31 @@ import { io } from 'socket.io-client'; // 1. IMPORT DEL CLIENT SOCKET.IO E DELLE
 import { useState, useEffect } from 'react';
 import { STATO_GIOCO, FASE_TAVOLO, messaggiEsito, etichetteStato } from './utility/statiGioco';
 import VisualizzaMano from './components/hand';
+import CircularTimer from './components/CircularTimer';
 import './App.css';
+
+/**
+ * Restituisce un identificativo di sessione persistente per il browser corrente,
+ * così un refresh della pagina entro 30 secondi permette di rientrare nella stessa mano.
+ *
+ * @returns {string} Token di sessione stabile.
+ */
+function ottieniSessionId() {
+  const chiave = 'blackjack:sessionId';
+  try {
+    let id = localStorage.getItem(chiave);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(chiave, id);
+    }
+    return id;
+  } catch {
+    return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 // 2. INIZIALIZZAZIONE DELLA CONNESSIONE WEBSOCKET
 // IMPORTANTE: Dichiariamo il socket FUORI dal componente App().
@@ -11,7 +35,9 @@ import './App.css';
 // Usiamo la stessa origine del browser (senza "localhost:3001" cablato): in locale Vite inoltra
 // automaticamente `/socket.io` (HTTP e WebSocket) al server Node sulla porta 3001, così funziona
 // anche da smartphone/altri PC collegati alla stessa rete Wi-Fi tramite l'IP del computer.
-const socket = io();
+const socket = io({
+  auth: (cb) => cb({ sessionId: ottieniSessionId() })
+});
 
 /**
  * Componente principale dell'interfaccia Blackjack multiplayer.
@@ -37,7 +63,9 @@ function App() {
   const [mazziInGioco, setMazziInGioco] = useState(6);
   const [avvisoTavolo, setAvvisoTavolo] = useState(null);
   const [prossimaManoAlle, setProssimaManoAlle] = useState(null);
-  const [secondiProssimaMano, setSecondiProssimaMano] = useState(0);
+  const [prossimaManoDurataMs, setProssimaManoDurataMs] = useState(60000);
+  const [turnoScadeAlle, setTurnoScadeAlle] = useState(null);
+  const [turnoDurataMs, setTurnoDurataMs] = useState(10000);
   // Flag di abilitazione degli eventi test dal server: default false (fail-closed)
   const [testEventsAbilitati, setTestEventsAbilitati] = useState(false);
   const [nickname, setNickname] = useState(() => {
@@ -91,6 +119,9 @@ function App() {
       setMazziInGioco(dati.mazziInGioco);
       setAvvisoTavolo(dati.avvisoTavolo);
       setProssimaManoAlle(dati.prossimaManoAlle ?? null);
+      setProssimaManoDurataMs(dati.prossimaManoDurataMs ?? 60000);
+      setTurnoScadeAlle(dati.turnoScadeAlle ?? null);
+      setTurnoDurataMs(dati.turnoDurataMs ?? 10000);
       setTestEventsAbilitati(Boolean(dati.testEventsAbilitati));
     }
 
@@ -113,23 +144,6 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!prossimaManoAlle) {
-      return undefined;
-    }
-
-    /**
-     * Aggiorna i secondi residui prima dell'avvio automatico della prossima mano.
-     */
-    function aggiornaCountdown() {
-      const rimanenti = Math.max(0, Math.ceil((prossimaManoAlle - Date.now()) / 1000));
-      setSecondiProssimaMano(rimanenti);
-    }
-
-    aggiornaCountdown();
-    const intervallo = setInterval(aggiornaCountdown, 250);
-    return () => clearInterval(intervallo);
-  }, [prossimaManoAlle]);
   /**
    * Invia al server la richiesta di pescare una carta per la mano attiva.
    */
@@ -306,10 +320,12 @@ function App() {
             {dealerHand.length > 0 ? (
               VisualizzaMano(dealerHand, nascondiCartaBanco)
             ) : (
-              <div className="dealer-countdown" role="timer" aria-live="polite">
-                <span className="countdown-label">Prossima mano tra</span>
-                <strong className="countdown-value">{secondiProssimaMano}s</strong>
-              </div>
+              <CircularTimer
+                scadeAlle={prossimaManoAlle}
+                durataMs={prossimaManoDurataMs}
+                label="Prossima mano"
+                size="md"
+              />
             )}
           </div>
         </section>
@@ -322,14 +338,21 @@ function App() {
         )}
 
         {faseTavolo === FASE_TAVOLO.IN_GIOCO && giocatoreAttivo && (
-          <div className="turn-banner">
-            {giocatoreAttivo.id === mioId
-              ? maniGiocatoreAttivo.length > 1
-                ? `Tocca a te! (Mano ${indiceManoAttivaCorrente + 1}/${maniGiocatoreAttivo.length})`
-                : "Tocca a te! Scegli la tua mossa."
-              : maniGiocatoreAttivo.length > 1
-                ? `Turno di ${giocatoreAttivo.nome} (Mano ${indiceManoAttivaCorrente + 1}/${maniGiocatoreAttivo.length})`
-                : `Turno di ${giocatoreAttivo.nome}`}
+          <div className="turn-banner turn-banner-with-timer">
+            <CircularTimer
+              scadeAlle={turnoScadeAlle}
+              durataMs={turnoDurataMs}
+              size="sm"
+            />
+            <span>
+              {giocatoreAttivo.id === mioId
+                ? maniGiocatoreAttivo.length > 1
+                  ? `Tocca a te! (Mano ${indiceManoAttivaCorrente + 1}/${maniGiocatoreAttivo.length})`
+                  : "Tocca a te! Scegli la tua mossa."
+                : maniGiocatoreAttivo.length > 1
+                  ? `Turno di ${giocatoreAttivo.nome} (Mano ${indiceManoAttivaCorrente + 1}/${maniGiocatoreAttivo.length})`
+                  : `Turno di ${giocatoreAttivo.nome}`}
+            </span>
           </div>
         )}
 
@@ -363,7 +386,11 @@ function App() {
               <article key={giocatore.id} className={classiPostazione}>
                 <div className="seat-header">
                   <h2>
-                    {giocatore.nome} {isMioPosto && <span className="you-badge">TU</span>}
+                    {giocatore.nome}{' '}
+                    {isMioPosto && <span className="you-badge">TU</span>}
+                    {giocatore.connesso === false && (
+                      <span className="reconnecting-badge">Riconnessione…</span>
+                    )}
                   </h2>
                 </div>
 
